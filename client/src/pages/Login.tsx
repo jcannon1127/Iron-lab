@@ -3,8 +3,23 @@
  * Supports: email/password, Google, Apple, Forgot Password flow.
  */
 import { useState } from "react";
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { trpc } from "@/lib/trpc";
+
+// Native Sign in with Apple, implemented in ios/App/App/IronLabAppleSignInPlugin.swift.
+interface AppleSignInResponse {
+  user: string;
+  email: string | null;
+  givenName: string | null;
+  familyName: string | null;
+  identityToken: string | null;
+  authorizationCode: string | null;
+}
+const AppleSignIn = registerPlugin<{
+  authorize(options: { scopes?: string; state?: string; nonce?: string }): Promise<{
+    response: AppleSignInResponse;
+  }>;
+}>("IronLabAppleSignIn");
 
 type Mode = "login" | "register" | "forgot" | "forgot-sent";
 
@@ -111,12 +126,9 @@ export default function Login() {
       setLoading(true);
       setError(null);
       try {
-        const { SignInWithApple } = await import("@capacitor-community/apple-sign-in");
-        // On iOS native, the Capacitor plugin uses the native ASAuthorizationAppleIDProvider
-        // directly — no clientId or redirectURI needed (those are only for the web flow).
-        const result = await SignInWithApple.authorize({
-          clientId: "com.yogademocracy.ironlab", // bundle ID used by native Apple Sign-In
-          redirectURI: "https://ironlab.thisisus.ai/api/auth/apple/callback",
+        // Native Sign in with Apple via our own Swift plugin
+        // (ios/App/App/IronLabAppleSignInPlugin.swift).
+        const result = await AppleSignIn.authorize({
           scopes: "email name",
           state: crypto.randomUUID(),
         });

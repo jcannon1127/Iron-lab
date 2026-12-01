@@ -12,6 +12,7 @@
 		50379B232058CBB4000EE86E /* capacitor.config.json in Resources */ = {isa = PBXBuildFile; fileRef = 50379B222058CBB4000EE86E /* capacitor.config.json */; };
 		504EC3081FED79650016851F /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3071FED79650016851F /* AppDelegate.swift */; };
 		A11CE0012F0A000100000001 /* IronLabHealthPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0002F0A000100000001 /* IronLabHealthPlugin.swift */; };
+		A11CE0072F0A000100000001 /* IronLabWebAuthPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0062F0A000100000001 /* IronLabWebAuthPlugin.swift */; };
 		A11CE0032F0A000100000001 /* IronLabAppleSignInPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0022F0A000100000001 /* IronLabAppleSignInPlugin.swift */; };
 		A11CE0052F0A000100000001 /* IronLabViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0042F0A000100000001 /* IronLabViewController.swift */; };
 		504EC30D1FED79650016851F /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30B1FED79650016851F /* Main.storyboard */; };
@@ -26,6 +27,7 @@
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		504EC3071FED79650016851F /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		A11CE0002F0A000100000001 /* IronLabHealthPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IronLabHealthPlugin.swift; sourceTree = "<group>"; };
+		A11CE0062F0A000100000001 /* IronLabWebAuthPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IronLabWebAuthPlugin.swift; sourceTree = "<group>"; };
 		A11CE0022F0A000100000001 /* IronLabAppleSignInPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IronLabAppleSignInPlugin.swift; sourceTree = "<group>"; };
 		A11CE0042F0A000100000001 /* IronLabViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IronLabViewController.swift; sourceTree = "<group>"; };
 		504EC30C1FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
@@ -71,6 +73,7 @@
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				A11CE0002F0A000100000001 /* IronLabHealthPlugin.swift */,
+				A11CE0062F0A000100000001 /* IronLabWebAuthPlugin.swift */,
 				A11CE0022F0A000100000001 /* IronLabAppleSignInPlugin.swift */,
 				A11CE0042F0A000100000001 /* IronLabViewController.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
@@ -166,6 +169,7 @@
 			files = (
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				A11CE0012F0A000100000001 /* IronLabHealthPlugin.swift in Sources */,
+				A11CE0072F0A000100000001 /* IronLabWebAuthPlugin.swift in Sources */,
 				A11CE0032F0A000100000001 /* IronLabAppleSignInPlugin.swift in Sources */,
 				A11CE0052F0A000100000001 /* IronLabViewController.swift in Sources */,
 			);

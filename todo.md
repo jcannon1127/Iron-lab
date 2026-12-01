@@ -175,5 +175,5 @@
 - [ ] Verify IronLabHealthPlugin.swift is included in the Xcode App target and HealthKit writes are sport-aware
 - [ ] Test and build the sport-aware HealthKit update before the next TestFlight archive
 - [ ] Sync the iOS wrapper against the current `dist/public` production bundle
-- [ ] Resolve the Google sign-in iOS packaging warning and verify the native plugin is linked for the Xcode archive
+- [x] Resolve the Google sign-in iOS packaging warning — replaced the CocoaPods-only codetrix plugin with IronLabWebAuthPlugin.swift (ASWebAuthenticationSession) + one-time server hand-off code; no Google SDK needed
 - [x] Resolve or replace the Apple sign-in plugin version mismatch with Capacitor 8 before TestFlight — replaced with native IronLabAppleSignInPlugin.swift; added Sign in with Apple entitlement; registered custom plugins (incl. HealthKit, which was never registered) via IronLabViewController

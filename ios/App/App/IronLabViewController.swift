@@ -12,5 +12,6 @@ class IronLabViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(IronLabHealthPlugin())
         bridge?.registerPluginInstance(IronLabAppleSignInPlugin())
+        bridge?.registerPluginInstance(IronLabWebAuthPlugin())
     }
 }

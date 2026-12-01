@@ -167,6 +167,35 @@ const forgotPasswordLimiter = rateLimit({
 
 const OAUTH_STATE_COOKIE = "ironlab_oauth_state";
 
+// ─── Native (iOS app) Google hand-off ───────────────────────────────────────────
+// The iOS app runs the normal Google web flow inside ASWebAuthenticationSession
+// (Apple's secure sign-in sheet, which Google allows; it rejects sign-in inside the
+// app's own web view). That sheet has its own cookie jar, so instead of a session
+// cookie the callback redirects to ironlab://auth-callback with a one-time code,
+// and the app exchanges the code for a session via POST /api/auth/native.
+const OAUTH_NATIVE_COOKIE = "ironlab_oauth_native";
+export const NATIVE_CALLBACK_URL = "ironlab://auth-callback";
+const NATIVE_HANDOFF_TTL_MS = 2 * 60 * 1000;
+const nativeHandoffs = new Map<string, { userId: number; email: string | null; expires: number }>();
+
+export function createNativeHandoff(userId: number, email: string | null): string {
+  const now = Date.now();
+  nativeHandoffs.forEach((v, k) => {
+    if (v.expires < now) nativeHandoffs.delete(k);
+  });
+  const code = crypto.randomBytes(32).toString("base64url");
+  nativeHandoffs.set(code, { userId, email, expires: now + NATIVE_HANDOFF_TTL_MS });
+  return code;
+}
+
+/** Single use: a code is deleted as soon as it is read, valid or not. */
+export function consumeNativeHandoff(code: string): { userId: number; email: string | null } | null {
+  const entry = nativeHandoffs.get(code);
+  nativeHandoffs.delete(code);
+  if (!entry || entry.expires < Date.now()) return null;
+  return { userId: entry.userId, email: entry.email };
+}
+
 function setOAuthStateCookie(res: Response, state: string): void {
   res.cookie(OAUTH_STATE_COOKIE, state, {
     httpOnly: true,
@@ -313,6 +342,17 @@ export function registerOAuthRoutes(app: Express) {
     try {
       const state = crypto.randomUUID();
       setOAuthStateCookie(res, state);
+      if (req.query.native === "1") {
+        res.cookie(OAUTH_NATIVE_COOKIE, "1", {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === "production",
+          sameSite: "lax",
+          maxAge: 10 * 60 * 1000,
+          path: "/",
+        });
+      } else {
+        res.clearCookie(OAUTH_NATIVE_COOKIE, { path: "/" });
+      }
       const url = getGoogleAuthUrl(state);
       res.redirect(302, url);
     } catch (err: unknown) {
@@ -328,28 +368,39 @@ export function registerOAuthRoutes(app: Express) {
   app.get("/api/auth/google/callback", async (req: Request, res: Response) => {
     const code = typeof req.query.code === "string" ? req.query.code : null;
     const state = typeof req.query.state === "string" ? req.query.state : null;
+    const isNative = req.cookies?.[OAUTH_NATIVE_COOKIE] === "1";
+    const fail = (reason: string) =>
+      isNative
+        ? res.redirect(302, `${NATIVE_CALLBACK_URL}?error=${encodeURIComponent(reason)}`)
+        : res.redirect(302, `/?auth_error=${reason}`);
+    res.clearCookie(OAUTH_NATIVE_COOKIE, { path: "/" });
 
     if (!code || !state) {
-      res.status(400).redirect("/?auth_error=missing_params");
+      fail("missing_params");
       return;
     }
 
     // CSRF check: verify state matches what we stored in the cookie
     if (!verifyOAuthState(req, state)) {
       console.warn("[Auth] Google OAuth state mismatch — possible CSRF attempt");
-      res.status(403).redirect("/?auth_error=state_mismatch");
+      fail("state_mismatch");
       return;
     }
     clearOAuthStateCookie(res);
 
     try {
       const user = await handleGoogleCallback(code);
+      if (isNative) {
+        const handoff = createNativeHandoff(user.id, user.email ?? null);
+        res.redirect(302, `${NATIVE_CALLBACK_URL}?code=${encodeURIComponent(handoff)}`);
+        return;
+      }
       const token = signToken(user.id, user.email);
       setSessionCookie(res, token);
       res.redirect(302, "/");
     } catch (err: unknown) {
       console.error("[Auth] Google callback failed:", err);
-      res.redirect(302, "/?auth_error=google_failed");
+      fail("google_failed");
     }
   });
 
@@ -365,7 +416,22 @@ export function registerOAuthRoutes(app: Express) {
     const { provider } = req.body ?? {};
 
     try {
-      if (provider === "google") {
+      if (provider === "google-handoff") {
+        // iOS app: one-time code from the ASWebAuthenticationSession Google flow
+        const { code } = req.body ?? {};
+        if (!code || typeof code !== "string") {
+          res.status(400).json({ error: "code is required" });
+          return;
+        }
+        const handoff = consumeNativeHandoff(code);
+        if (!handoff) {
+          res.status(401).json({ error: "Sign-in link expired. Please try again." });
+          return;
+        }
+        setSessionCookie(res, signToken(handoff.userId, handoff.email));
+        res.json({ success: true });
+
+      } else if (provider === "google") {
         const { idToken } = req.body ?? {};
         if (!idToken || typeof idToken !== "string") {
           res.status(400).json({ error: "idToken is required for Google native auth" });
@@ -400,7 +466,7 @@ export function registerOAuthRoutes(app: Express) {
         res.json({ success: true, user: { id: user.id, name: user.name, email: user.email } });
 
       } else {
-        res.status(400).json({ error: "provider must be \'google\' or \'apple\'" });
+        res.status(400).json({ error: "provider must be \'google\', \'google-handoff\' or \'apple\'" });
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "UNKNOWN";

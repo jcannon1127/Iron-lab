@@ -6,6 +6,11 @@ import { useState } from "react";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { trpc } from "@/lib/trpc";
 
+// Web sign-in sheet (ASWebAuthenticationSession), see ios/App/App/IronLabWebAuthPlugin.swift.
+const WebAuth = registerPlugin<{
+  start(options: { url: string; callbackScheme: string }): Promise<{ url: string }>;
+}>("IronLabWebAuth");
+
 // Native Sign in with Apple, implemented in ios/App/App/IronLabAppleSignInPlugin.swift.
 interface AppleSignInResponse {
   user: string;
@@ -78,27 +83,29 @@ export default function Login() {
   }
 
   async function handleGoogle() {
-    // On iOS native (Capacitor), use the native Google Sign-In plugin to avoid
-    // the WKWebView disallowed_useragent error. On web, fall back to the redirect flow.
+    // On iOS native (Capacitor), run Google sign-in in Apple's secure
+    // sign-in sheet to avoid the WKWebView disallowed_useragent error. On web, fall back to the redirect flow.
     if (Capacitor.isNativePlatform()) {
       setLoading(true);
       setError(null);
       try {
-        const { GoogleAuth } = await import("@codetrix-studio/capacitor-google-auth");
-        await GoogleAuth.initialize({
-          clientId: import.meta.env.VITE_GOOGLE_CLIENT_ID as string,
-          scopes: ["profile", "email"],
-          grantOfflineAccess: false,
+        // Google's web sign-in in Apple's secure sheet (ios/App/App/IronLabWebAuthPlugin.swift).
+        // The server hands back a one-time code, swapped here for a session cookie.
+        const { url } = await WebAuth.start({
+          url: `${window.location.origin}/api/auth/google?native=1`,
+          callbackScheme: "ironlab",
         });
-        const googleUser = await GoogleAuth.signIn();
-        const idToken = googleUser.authentication?.idToken;
-        if (!idToken) throw new Error("No ID token returned from Google");
+        const params = new URL(url).searchParams;
+        const failure = params.get("error");
+        if (failure) throw new Error(`Google sign-in failed (${failure})`);
+        const code = params.get("code");
+        if (!code) throw new Error("No sign-in code returned");
 
         const res = await fetch("/api/auth/native", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
-          body: JSON.stringify({ provider: "google", idToken }),
+          body: JSON.stringify({ provider: "google-handoff", code }),
         });
         const data = (await res.json()) as { error?: string };
         if (!res.ok) throw new Error(data.error ?? "Google sign-in failed");

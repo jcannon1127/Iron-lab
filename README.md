@@ -1,0 +1,68 @@
+# Iron Lab
+
+A focused training log for two sports: **bench press** and **lap swimming**.
+Live at [ironlab.thisisus.ai](https://ironlab.thisisus.ai); iPhone build in preparation for the App Store.
+
+I built it for my own training by directing AI agents, then kept going until it was a real,
+multi-user product: accounts, a leaderboard, Apple Health, and an iOS app.
+
+## What it does
+
+**Bench press**
+- Log sets (weight × reps) live with a rest timer, or enter a finished workout afterwards
+- Session volume, a configurable rep goal (default 100) and a progress bar
+- Personal records detected automatically: max weight, best volume, best reps at a weight
+- Inline editing; PRs are recomputed on the server when a set is edited or deleted
+- Saved workout templates, weekly volume chart, shareable session summary
+
+**Swimming**
+- Warm-up, intervals, main set and cool-down; stroke, pool length, yardage and pace
+
+**Social and platform**
+- Opt-in leaderboard (best of the day and all-time) with display names
+- Email/password, Google and Sign in with Apple
+- Optional Apple Health: bench sessions save as strength workouts, swims as swimming workouts
+- Installable PWA with offline support, plus a native iOS wrapper (Capacitor)
+- Account deletion, privacy policy and terms (App Store requirements)
+
+## Stack
+
+| Layer | Tech |
+|---|---|
+| Frontend | React, TypeScript, Vite, Tailwind, Radix UI, TanStack Query |
+| API | tRPC on Express |
+| Data | Postgres with Drizzle ORM |
+| Auth | JWT + bcrypt, Google OAuth, Apple Sign In, rate-limited auth routes |
+| Mobile | Capacitor iOS, custom Swift HealthKit plugin |
+| Deploy | Docker Compose behind Caddy on a Linux VPS |
+
+## How it was built
+
+Most of the code was written by AI agents working from my instructions; I set the product
+direction, tested it on my own workouts, and caught what was wrong. The history in
+[`todo.md`](todo.md) reads like a product log. A few things it shows:
+
+- **Data-integrity bugs found from real use.** Date-only session lookups let bench sets land in
+  a same-day swim session; the fix scoped every read and write path to the right sport and added
+  regression tests.
+- **Timezones.** A UTC-versus-local-day bug duplicated the active session card and created empty
+  next-day sessions.
+- **Security review before launch.** OAuth state moved into an httpOnly cookie (CSRF), Google
+  accounts link only on a verified email, the server refuses to start without a JWT secret, and
+  auth routes are rate-limited.
+
+## Running it locally
+
+```bash
+pnpm install
+cp .env.example .env    # DATABASE_URL, JWT_SECRET, and OAuth values if you want them
+pnpm db:push            # create the Postgres schema
+pnpm dev                # http://localhost:3000
+pnpm test               # runs without any real secrets
+```
+
+iOS: `pnpm build && npx cap sync ios`, then open `ios/App/App.xcodeproj` in Xcode.
+See [`APP_STORE_SUBMISSION.md`](APP_STORE_SUBMISSION.md) for the release checklist.
+
+Part of a larger body of work running a company with AI agents:
+[yoga-democracy-ai-store](https://github.com/jcannon1127/yoga-democracy-ai-store).

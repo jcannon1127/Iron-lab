@@ -14,6 +14,14 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // Safe placeholders so the suite runs on any machine or CI without real
+    // secrets. Real values (when set in the shell) take precedence.
+    env: {
+      JWT_SECRET: process.env.JWT_SECRET ?? "test-only-jwt-secret-not-used-in-production",
+      APPLE_BUNDLE_ID: process.env.APPLE_BUNDLE_ID ?? "com.yogademocracy.ironlab",
+      VITE_GOOGLE_CLIENT_ID:
+        process.env.VITE_GOOGLE_CLIENT_ID ?? "test-client.apps.googleusercontent.com",
+    },
     include: ["server/**/*.test.ts", "server/**/*.spec.ts"],
   },
 });

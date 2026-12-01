@@ -88,6 +88,10 @@ public class IronLabAppleSignInPlugin: CAPPlugin, CAPBridgedPlugin,
         pendingCall = nil
         if let authError = error as? ASAuthorizationError, authError.code == .canceled {
             call.reject("The user canceled Sign in with Apple", "CANCELED")
+        } else if let authError = error as? ASAuthorizationError, authError.code == .unknown {
+            // Error 1000: no Apple ID signed in on this device, or the app is missing the
+            // Sign in with Apple capability (common in unsigned or simulator builds).
+            call.reject("Sign in with Apple isn't available on this device. Check that you're signed in to iCloud in Settings, or use another sign-in option.", "UNAVAILABLE", error)
         } else {
             call.reject(error.localizedDescription, "FAILED", error)
         }

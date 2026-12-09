@@ -15,7 +15,8 @@ import {
 // ─── Enums ────────────────────────────────────────────────────────────────────
 
 export const roleEnum = pgEnum("role", ["user", "admin"]);
-export const sportEnum = pgEnum("sport", ["bench_press", "swimming"]);
+// "swimming" plus one value per lift on the Lifts tab (see shared/lifts.ts)
+export const sportEnum = pgEnum("sport", ["bench_press", "swimming", "strict_press", "squat", "hack_squat", "leg_press"]);
 export const strokeEnum = pgEnum("stroke", ["freestyle", "breaststroke", "backstroke", "butterfly", "mixed"]);
 export const poolLengthEnum = pgEnum("pool_length", ["25yd", "25m", "50m"]);
 
@@ -96,6 +97,8 @@ export const workoutTemplates = pgTable("workout_templates", {
   name: varchar("name", { length: 64 }).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().notNull(),
+  // Which lift the template belongs to
+  sport: sportEnum("sport").notNull().default("bench_press"),
 });
 
 export const workoutTemplateSets = pgTable("workout_template_sets", {
@@ -144,6 +147,8 @@ export const personalRecords = pgTable("personal_records", {
   setId: integer("setId"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().notNull(),
+  // Records are kept per lift
+  sport: sportEnum("sport").notNull().default("bench_press"),
 });
 
 export type PersonalRecord = typeof personalRecords.$inferSelect;

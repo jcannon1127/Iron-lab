@@ -23,6 +23,9 @@ import {
   type PersonalRecord,
   type InsertPasswordResetToken,
 } from "../drizzle/schema";
+import { computeRecords, isLift, type Lift } from "../shared/lifts";
+
+type Sport = WorkoutSession["sport"];
 
 let _db: ReturnType<typeof drizzle> | null = null;
 
@@ -207,10 +210,12 @@ export async function getSetById(setId: number, userId: number): Promise<Workout
 
 // ─── Template helpers ─────────────────────────────────────────────────────────
 
-export async function getUserTemplates(userId: number): Promise<(WorkoutTemplate & { sets: WorkoutTemplateSet[] })[]> {
+export async function getUserTemplates(userId: number, lift: Lift = "bench_press"): Promise<(WorkoutTemplate & { sets: WorkoutTemplateSet[] })[]> {
   const db = await getDb();
   if (!db) return [];
-  const templates = await db.select().from(workoutTemplates).where(eq(workoutTemplates.userId, userId)).orderBy(workoutTemplates.createdAt);
+  const templates = await db.select().from(workoutTemplates)
+    .where(and(eq(workoutTemplates.userId, userId), eq(workoutTemplates.sport, lift)))
+    .orderBy(workoutTemplates.createdAt);
   return Promise.all(templates.map(async (t) => {
     const sets = await db!.select().from(workoutTemplateSets)
       .where(eq(workoutTemplateSets.templateId, t.id))
@@ -222,11 +227,12 @@ export async function getUserTemplates(userId: number): Promise<(WorkoutTemplate
 export async function createTemplate(
   userId: number,
   name: string,
-  sets: { weight: number; reps: number }[]
+  sets: { weight: number; reps: number }[],
+  lift: Lift = "bench_press"
 ): Promise<WorkoutTemplate & { sets: WorkoutTemplateSet[] }> {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  const templateResult = await db.insert(workoutTemplates).values({ userId, name }).returning();
+  const templateResult = await db.insert(workoutTemplates).values({ userId, name, sport: lift }).returning();
   const template = templateResult[0];
   if (!template) throw new Error("Failed to create template");
   if (sets.length > 0) {
@@ -275,10 +281,11 @@ export async function upsertUserProfile(
 
 // ─── Personal Records helpers ─────────────────────────────────────────────────
 
-export async function getUserPRs(userId: number): Promise<PersonalRecord[]> {
+export async function getUserPRs(userId: number, lift: Lift = "bench_press"): Promise<PersonalRecord[]> {
   const db = await getDb();
   if (!db) return [];
-  return db.select().from(personalRecords).where(eq(personalRecords.userId, userId));
+  return db.select().from(personalRecords)
+    .where(and(eq(personalRecords.userId, userId), eq(personalRecords.sport, lift)));
 }
 
 export async function checkAndUpdatePR(
@@ -287,13 +294,15 @@ export async function checkAndUpdatePR(
   value: number,
   setOnDate: string,
   setId: number,
-  atWeight?: number
+  atWeight?: number,
+  lift: Lift = "bench_press"
 ): Promise<boolean> {
   const db = await getDb();
   if (!db) return false;
   const conditions = [
     eq(personalRecords.userId, userId),
     eq(personalRecords.recordType, recordType),
+    eq(personalRecords.sport, lift),
   ];
   if (atWeight != null) conditions.push(eq(personalRecords.atWeight, atWeight));
 
@@ -312,6 +321,7 @@ export async function checkAndUpdatePR(
         setOnDate,
         setId,
         atWeight: atWeight ?? null,
+        sport: lift,
       });
     } else {
       await db.update(personalRecords)
@@ -323,38 +333,50 @@ export async function checkAndUpdatePR(
   return false;
 }
 
+/** Rebuild every personal record for a user from their sets, one set of records per lift. */
 export async function recomputePRsForUser(userId: number): Promise<void> {
   const db = await getDb();
   if (!db) return;
-
-  await db.delete(personalRecords).where(eq(personalRecords.userId, userId));
 
   const sessions = await db
     .select()
     .from(workoutSessions)
     .where(eq(workoutSessions.userId, userId));
+  const allSets = await db
+    .select()
+    .from(workoutSets)
+    .where(eq(workoutSets.userId, userId))
+    .orderBy(workoutSets.performedAt);
 
-  for (const session of sessions) {
-    const sets = await db
-      .select()
-      .from(workoutSets)
-      .where(eq(workoutSets.sessionId, session.id));
+  const records = computeRecords(
+    sessions.map((session) => ({ ...session, sets: allSets.filter((s) => s.sessionId === session.id) }))
+  );
 
-    for (const s of sets) {
-      // Only compute bench press PRs for bench_press sets
-      if (s.sport === "bench_press" && s.weight != null && s.reps != null) {
-        await checkAndUpdatePR(userId, "maxWeight", s.weight, session.date, s.id);
-        await checkAndUpdatePR(userId, "bestRepsAtWeight", s.reps, session.date, s.id, s.weight);
-      }
-    }
-
-    if (session.totalVolume > 0) {
-      const anchor = sets[0];
-      if (anchor) {
-        await checkAndUpdatePR(userId, "bestSession", session.totalVolume, session.date, anchor.id);
-      }
-    }
+  await db.delete(personalRecords).where(eq(personalRecords.userId, userId));
+  if (records.length > 0) {
+    await db.insert(personalRecords).values(
+      records.map((r) => ({
+        userId,
+        recordType: r.recordType,
+        value: r.value,
+        atWeight: r.atWeight,
+        setOnDate: r.setOnDate,
+        setId: r.setId,
+        sport: r.lift,
+      }))
+    );
   }
+}
+
+/** Every day the user logged at least one rep of a lift, for the Body tab's session chips. */
+export async function getLiftDays(userId: number): Promise<{ date: string; lift: Lift }[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const rows = await db
+    .select({ date: workoutSessions.date, sport: workoutSessions.sport })
+    .from(workoutSessions)
+    .where(and(eq(workoutSessions.userId, userId), gt(workoutSessions.totalReps, 0)));
+  return rows.flatMap((r) => (isLift(r.sport) ? [{ date: r.date, lift: r.sport }] : []));
 }
 
 // ─── Leaderboard helpers ──────────────────────────────────────────────────────
@@ -400,7 +422,9 @@ export async function getAllTimeLeaderboard(): Promise<
     .innerJoin(
       userProfiles,
       and(eq(userProfiles.userId, personalRecords.userId), eq(userProfiles.leaderboardOptIn, true))
-    );
+    )
+    // The leaderboard is bench press only
+    .where(eq(personalRecords.sport, "bench_press"));
 
   const map = new Map<number, { displayName: string | null; bestVolume: number; maxWeight: number }>();
   for (const r of rows) {
@@ -471,7 +495,7 @@ export async function deleteUser(userId: number): Promise<void> {
 export async function getSessionsByDateAndSport(
   userId: number,
   date: string,
-  sport: "bench_press" | "swimming"
+  sport: Sport
 ): Promise<WorkoutSession | undefined> {
   const db = await getDb();
   if (!db) return undefined;

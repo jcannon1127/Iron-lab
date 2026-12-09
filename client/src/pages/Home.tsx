@@ -515,7 +515,7 @@ function GoalPicker({ current, onSave, onClose }: { current: number; onSave: (g:
 
 // ─── Weekly Volume Chart ─────────────────────────────────────────────────────
 const chartConfig = {
-  volume: { label: "Volume (lbs)", color: "hsl(var(--primary))" },
+  volume: { label: "Volume (lbs)", color: "var(--primary)" },
 };
 
 function WeeklyChart({ sessions }: { sessions: { label: string; totalVolume: number; completed: boolean }[] }) {
@@ -539,14 +539,14 @@ function WeeklyChart({ sessions }: { sessions: { label: string; totalVolume: num
       </div>
       <ChartContainer config={chartConfig} className="h-36 w-full">
         <BarChart data={data} margin={{ top: 4, right: 4, left: -24, bottom: 0 }}>
-          <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeDasharray="3 3" />
-          <XAxis dataKey="label" tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
-          <YAxis tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false}
+          <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
+          <XAxis dataKey="label" tick={{ fontSize: 10, fill: "var(--muted-foreground)" }} axisLine={false} tickLine={false} />
+          <YAxis tick={{ fontSize: 10, fill: "var(--muted-foreground)" }} axisLine={false} tickLine={false}
             tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)} />
           <ChartTooltip content={<ChartTooltipContent formatter={(v) => [`${Number(v).toLocaleString()} lbs`, "Volume"]} />} />
           <Bar dataKey="volume" radius={[4, 4, 0, 0]}>
             {data.map((_entry, i) => (
-              <Cell key={i} fill={data[i].volume === maxVol ? "hsl(var(--primary))" : "hsl(var(--primary) / 0.35)"} />
+              <Cell key={i} fill={data[i].volume === maxVol ? "var(--primary)" : "color-mix(in oklch, var(--primary) 35%, transparent)"} />
             ))}
           </Bar>
         </BarChart>

@@ -182,4 +182,11 @@
 - [x] body router: getLogs, saveLog, deleteLog, setGoals; account deletion removes daily logs
 - [x] Body tab UI: goal progress bar, weight chart, last-7-days summary, salt check, history with bench/swim chips
 - [x] Privacy policy lists body and habit data
-- [ ] Apply migration 0002_body_tracker to the production database before deploying
+- [x] Apply migration 0002_body_tracker to the production database before deploying
+- [x] Lifts tab — lift picker for Bench, Strict Press, Squat, Hack Squat, Leg Press (shared/lifts.ts)
+- [x] sport enum gains the four new lifts; personal_records and workout_templates get a sport column; migration 0003_lifts
+- [x] workout router takes an optional lift (defaults to bench press so older app builds keep working)
+- [x] Personal records, templates and session goals are per lift; leaderboard stays bench press only
+- [x] Body tab shows a chip for every lift logged that day
+- [ ] Apply migration 0003_lifts to the production database before deploying
+- [ ] drizzle/migrations is missing the 0001 SQL file listed in the journal, so a fresh database cannot be built from migrations alone (use drizzle-kit push)

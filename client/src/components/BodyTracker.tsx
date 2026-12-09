@@ -38,6 +38,7 @@ import {
   weightProgress,
   type BodyLog,
 } from "@shared/body";
+import { LIFTS, LIFT_INFO, type Lift } from "@shared/lifts";
 
 type FormState = {
   weight: string;
@@ -253,17 +254,22 @@ function WeightChart({ logs, goal }: { logs: BodyLog[]; goal: number | null }) {
 export default function BodyTracker({ todayStr }: { todayStr: string }) {
   const utils = trpc.useUtils();
   const { data, isLoading, isError } = trpc.body.getLogs.useQuery(undefined);
-  const { data: benchSessions } = trpc.workout.getSessions.useQuery(undefined);
+  const { data: liftDays } = trpc.workout.getLiftDays.useQuery(undefined);
   const { data: swimSessions } = trpc.swim.getSessions.useQuery(undefined);
 
   const logs = useMemo<BodyLog[]>(() => data?.logs ?? [], [data]);
   const byDate = useMemo(() => new Map(logs.map((l) => [l.date, l])), [logs]);
 
-  /** Dates with a bench session that has sets, or a swim with yardage. */
-  const benchDates = useMemo(
-    () => new Set((benchSessions ?? []).filter((s) => s.totalReps > 0).map((s) => s.date)),
-    [benchSessions]
-  );
+  /** Lifts logged on each date (in picker order), and dates with swim yardage. */
+  const liftsByDate = useMemo(() => {
+    const map = new Map<string, Lift[]>();
+    for (const lift of LIFTS) {
+      for (const day of liftDays ?? []) {
+        if (day.lift === lift) map.set(day.date, [...(map.get(day.date) ?? []), lift]);
+      }
+    }
+    return map;
+  }, [liftDays]);
   const swimDates = useMemo(
     () => new Set((swimSessions ?? []).filter((s) => (s.totalYards ?? 0) > 0).map((s) => s.date)),
     [swimSessions]
@@ -356,8 +362,8 @@ export default function BodyTracker({ todayStr }: { todayStr: string }) {
     [logs, data]
   );
   const week = useMemo(
-    () => weekSummary(logs, todayStr, [...Array.from(benchDates), ...Array.from(swimDates)]),
-    [logs, todayStr, benchDates, swimDates]
+    () => weekSummary(logs, todayStr, [...Array.from(liftsByDate.keys()), ...Array.from(swimDates)]),
+    [logs, todayStr, liftsByDate, swimDates]
   );
   const salt = useMemo(() => saltEffect(logs), [logs]);
 
@@ -540,7 +546,7 @@ export default function BodyTracker({ todayStr }: { todayStr: string }) {
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
-                Count a meal as salty if it was restaurant, takeout, fast food or mostly packaged. Bench and swim sessions are picked up from their own tabs.
+                Count a meal as salty if it was restaurant, takeout, fast food or mostly packaged. Lifts and swims are picked up from their own tabs.
               </p>
               <div>
                 <label htmlFor="body-notes" className="text-xs text-muted-foreground mb-1.5 block">Notes</label>
@@ -641,7 +647,9 @@ export default function BodyTracker({ todayStr }: { todayStr: string }) {
                         </span>
                       </div>
                       <div className="flex flex-wrap gap-1.5 mt-1.5">
-                        {benchDates.has(log.date) && <Chip tone="primary"><Dumbbell className="w-3 h-3" /> Bench</Chip>}
+                        {(liftsByDate.get(log.date) ?? []).map((lift) => (
+                          <Chip key={lift} tone="primary"><Dumbbell className="w-3 h-3" /> {LIFT_INFO[lift].short}</Chip>
+                        ))}
                         {swimDates.has(log.date) && <Chip tone="swim"><Waves className="w-3 h-3" /> Swim</Chip>}
                         {log.strength && <Chip tone="primary">Strength</Chip>}
                         {log.steps != null && <Chip>{log.steps.toLocaleString()} steps</Chip>}

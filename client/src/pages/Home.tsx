@@ -1,5 +1,5 @@
 /**
- * Iron Lab — Bench Press Tracker
+ * Iron Lab — lifts (bench press and four more), swimming and the Body tab
  * Features: inline set editing, custom rep goal, rest timer, share session
  */
 
@@ -46,6 +46,7 @@ import {
 } from "lucide-react";
 import { HealthKitBanner, HealthKitSaveButton } from "@/components/HealthKitSync";
 import BodyTracker from "@/components/BodyTracker";
+import { LIFTS, LIFT_INFO, isLift, type Lift } from "@shared/lifts";
 
 // ─── Animated Number ──────────────────────────────────────────────────────────
 function AnimatedNumber({ value, className }: { value: number; className?: string }) {
@@ -390,7 +391,7 @@ function LoginScreen() {
         </div>
         <div>
           <h1 className="font-display text-3xl font-bold text-foreground uppercase tracking-wide">Iron Lab</h1>
-          <p className="text-muted-foreground mt-2 text-sm">Track your bench press. Beat your last session.</p>
+          <p className="text-muted-foreground mt-2 text-sm">Track your lifts and swims. Beat your last session.</p>
         </div>
         <div className="rounded-lg border border-border bg-card p-6 space-y-4">
           <div className="space-y-2 text-left">
@@ -427,7 +428,7 @@ function ShareModal({
     ``,
     ...sets.map((s, i) => `Set ${i + 1}: ${s.weight} lbs × ${s.reps} reps = ${s.volume.toLocaleString()} lbs`),
     ``,
-    `Tracked with Iron Lab Bench Press Tracker`,
+    `Tracked with Iron Lab`,
   ].join("\n");
 
   const copy = async () => {
@@ -559,9 +560,9 @@ function WeeklyChart({ sessions }: { sessions: { label: string; totalVolume: num
 type TemplateSet = { weight: number; reps: number };
 type Template = { id: number; name: string; sets: (TemplateSet & { id: number; position: number })[] };
 
-function TemplatesPanel({ onApplySet }: { onApplySet: (weight: number, reps: number) => void }) {
+function TemplatesPanel({ lift, onApplySet }: { lift: Lift; onApplySet: (weight: number, reps: number) => void }) {
   const utils = trpc.useUtils();
-  const { data: templates = [], isLoading } = trpc.workout.getTemplates.useQuery(undefined);
+  const { data: templates = [], isLoading } = trpc.workout.getTemplates.useQuery({ lift });
   const createMutation = trpc.workout.createTemplate.useMutation({
     onSuccess: () => {
       utils.workout.getTemplates.invalidate();
@@ -592,7 +593,7 @@ function TemplatesPanel({ onApplySet }: { onApplySet: (weight: number, reps: num
     if (!newName.trim()) { toast.error("Enter a template name"); return; }
     const valid = newSets.filter((s) => s.weight > 0 && s.reps > 0);
     if (valid.length === 0) { toast.error("Add at least one valid set"); return; }
-    createMutation.mutate({ name: newName.trim(), sets: valid });
+    createMutation.mutate({ name: newName.trim(), sets: valid, lift });
   };
 
   return (
@@ -686,6 +687,44 @@ function TemplatesPanel({ onApplySet }: { onApplySet: (weight: number, reps: num
 }
 
 // ─── Main Tracker ─────────────────────────────────────────────────────────────
+// ─── Lift Picker ──────────────────────────────────────────────────────────────
+const LIFT_STORAGE_KEY = "ironlab.lift";
+
+function readSavedLift(): Lift {
+  try {
+    const saved = window.localStorage.getItem(LIFT_STORAGE_KEY);
+    if (isLift(saved)) return saved;
+  } catch {
+    // Storage can be unavailable (private mode); fall back to bench press
+  }
+  return "bench_press";
+}
+
+function LiftPicker({ current, onChange }: { current: Lift; onChange: (lift: Lift) => void }) {
+  return (
+    <div className="border-b border-border bg-background">
+      <div className="container">
+        <div role="tablist" aria-label="Lift" className="flex gap-2 overflow-x-auto py-2.5" style={{ scrollbarWidth: "none" }}>
+          {LIFTS.map((lift) => (
+            <button
+              key={lift}
+              role="tab"
+              aria-selected={current === lift}
+              onClick={() => onChange(lift)}
+              className={`flex-shrink-0 px-3.5 py-2 rounded-full border text-xs font-display font-semibold uppercase tracking-wide transition-all duration-150 ${
+                current === lift
+                  ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                  : "border-border bg-card text-muted-foreground hover:text-foreground"
+              }`}>
+              {LIFT_INFO[lift].short}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const TIMER_OPTIONS = [
   { label: "60s", value: 60 },
   { label: "90s", value: 90 },
@@ -708,6 +747,13 @@ function Tracker() {
 
   // ── Sport selector ──────────────────────────────────────────────────────────
   const [currentSport, setCurrentSport] = useState<"bench" | "swim" | "body">("bench");
+  // Which lift the Lifts tab is showing; remembered on this device
+  const [currentLift, setCurrentLiftState] = useState<Lift>(readSavedLift);
+  const setCurrentLift = useCallback((lift: Lift) => {
+    setCurrentLiftState(lift);
+    try { window.localStorage.setItem(LIFT_STORAGE_KEY, lift); } catch { /* not saved; fine */ }
+  }, []);
+  const liftName = LIFT_INFO[currentLift].label;
 
   // ── Date state (must be before queries) ─────────────────────────────────────
   const todayStr = useMemo(() => {
@@ -719,8 +765,8 @@ function Tracker() {
   const [benchSessionDate, setBenchSessionDate] = useState(todayStr);
 
   // ── Bench press queries ──────────────────────────────────────────────────────
-  const { data: todayData, isLoading: todayLoading } = trpc.workout.getTodaySession.useQuery({ date: benchSessionDate });
-  const { data: allSessions, isLoading: sessionsLoading } = trpc.workout.getSessions.useQuery(undefined);
+  const { data: todayData, isLoading: todayLoading } = trpc.workout.getTodaySession.useQuery({ date: benchSessionDate, lift: currentLift });
+  const { data: allSessions, isLoading: sessionsLoading } = trpc.workout.getSessions.useQuery({ lift: currentLift });
 
   // ── Swim queries ─────────────────────────────────────────────────────────────
   const { data: swimTodayData, isLoading: swimTodayLoading } = trpc.swim.getTodaySession.useQuery({ date: swimSessionDate });
@@ -832,7 +878,7 @@ function Tracker() {
     });
   }, [swimDistInput, swimRepsInput, swimTimeInput, swimIntervalInput, swimStroke, swimIsWarmup, swimIsCooldown, swimYardsGoal, addBlockMutation, swimGoalAchieved]);
 
-  const { data: prs } = trpc.workout.getPRs.useQuery(undefined);
+  const { data: prs } = trpc.workout.getPRs.useQuery({ lift: currentLift });
   const { data: profile } = trpc.profile.get.useQuery(undefined);
 
   // Sync pool settings from profile (must be after profile query)
@@ -966,18 +1012,22 @@ function Tracker() {
     }
   }, [profile, user]);
 
-  const prevGoalRef = useRef(false);
+  // Celebrate only when the goal is reached while logging, not when switching to a lift or day that already met it
+  const prevGoalRef = useRef({ key: "", achieved: false });
   useEffect(() => {
-    if (goalAchieved && !prevGoalRef.current) toast.success("🏆 Goal achieved! Incredible work!");
-    prevGoalRef.current = goalAchieved;
-  }, [goalAchieved]);
+    if (!todayData) return;
+    const key = `${todayData.sport}|${todayData.date}`;
+    const prev = prevGoalRef.current;
+    if (prev.key === key && goalAchieved && !prev.achieved) toast.success("🏆 Goal achieved! Incredible work!");
+    prevGoalRef.current = { key, achieved: goalAchieved };
+  }, [goalAchieved, todayData]);
 
   const handleAddSet = useCallback(() => {
     const weight = parseFloat(weightInput);
     const reps = parseInt(repsInput, 10);
     if (!weight || weight <= 0 || isNaN(weight)) { toast.error("Enter a valid weight"); weightRef.current?.focus(); return; }
     if (!reps || reps <= 0 || isNaN(reps)) { toast.error("Enter valid reps"); return; }
-    addSetMutation.mutate({ weight, reps, date: benchSessionDate }, {
+    addSetMutation.mutate({ weight, reps, date: benchSessionDate, lift: currentLift }, {
       onSuccess: (data) => {
         setNewSetId(data?.set?.id ?? null);
         setTimeout(() => setNewSetId(null), 600);
@@ -990,6 +1040,7 @@ function Tracker() {
             reps,
             sessionVolume: data.totalVolume,
             sessionDate: benchSessionDate,
+            lift: currentLift,
           });
         }
       },
@@ -997,7 +1048,7 @@ function Tracker() {
     setWeightInput("");
     setRepsInput("");
     weightRef.current?.focus();
-  }, [weightInput, repsInput, addSetMutation, checkPRsMutation, benchSessionDate, entryMode]);
+  }, [weightInput, repsInput, addSetMutation, checkPRsMutation, benchSessionDate, entryMode, currentLift]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => { if (e.key === "Enter") handleAddSet(); };
   const isMutating = addSetMutation.isPending || deleteSetMutation.isPending || editSetMutation.isPending || resetMutation.isPending;
@@ -1008,7 +1059,7 @@ function Tracker() {
       {/* Modals */}
       {showShare && (
         <ShareModal
-          label={todayLabel} totalReps={totalReps} totalVolume={totalVolume}
+          label={`${liftName} · ${todayLabel}`} totalReps={totalReps} totalVolume={totalVolume}
           goal={REP_GOAL} completed={goalAchieved}
           sets={sets.filter(s => s.weight != null && s.reps != null && s.volume != null).map((s) => ({ weight: s.weight!, reps: s.reps!, volume: s.volume! }))}
           onClose={() => setShowShare(false)}
@@ -1017,7 +1068,7 @@ function Tracker() {
       {showGoalPicker && (
         <GoalPicker
           current={REP_GOAL}
-          onSave={(g) => updateGoalMutation.mutate({ goal: g, date: benchSessionDate })}
+          onSave={(g) => updateGoalMutation.mutate({ goal: g, date: benchSessionDate, lift: currentLift })}
           onClose={() => setShowGoalPicker(false)}
         />
       )}
@@ -1032,7 +1083,7 @@ function Tracker() {
               </div>
               <div>
                 <h1 className="font-display text-base font-semibold text-foreground leading-none tracking-wide uppercase">
-                  {currentSport === "swim" ? "Swimming" : currentSport === "body" ? "Body" : "Bench Press"}
+                  {currentSport === "swim" ? "Swimming" : currentSport === "body" ? "Body" : liftName}
                 </h1>
                 <p className="text-xs text-muted-foreground leading-none mt-0.5">Iron Lab{user?.name ? ` · ${user.name}` : ""}</p>
               </div>
@@ -1048,7 +1099,7 @@ function Tracker() {
                       : "text-muted-foreground hover:text-foreground"
                   }`}>
                   <Dumbbell className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Bench</span>
+                  <span className="hidden sm:inline">Lifts</span>
                 </button>
                 <button
                   onClick={() => setCurrentSport("swim")}
@@ -1126,6 +1177,9 @@ function Tracker() {
 
       {/* ── Body tab: its own progress bar and content ── */}
       {currentSport === "body" && <BodyTracker todayStr={todayStr} />}
+
+      {/* ── Lift picker (Lifts tab only) ── */}
+      {currentSport === "bench" && <LiftPicker current={currentLift} onChange={setCurrentLift} />}
 
       {/* ── Progress Bar ── */}
       <div className={currentSport === "body" ? "hidden" : "border-b border-border bg-card/50"}>
@@ -1497,7 +1551,7 @@ function Tracker() {
                   </button>
                 )}
                 {setCount > 0 && (
-                  <button onClick={() => resetMutation.mutate({ date: benchSessionDate })}
+                  <button onClick={() => resetMutation.mutate({ date: benchSessionDate, lift: currentLift })}
                     className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-destructive transition-colors">
                     <RotateCcw className="w-3 h-3" /> Reset
                   </button>
@@ -1622,8 +1676,8 @@ function Tracker() {
                     reps={set.reps ?? 0}
                     volume={set.volume ?? 0}
                     index={i}
-                    onDelete={() => deleteSetMutation.mutate({ setId: set.id, date: benchSessionDate })}
-                    onEdit={(w, r) => editSetMutation.mutate({ setId: set.id, weight: w, reps: r, date: benchSessionDate })}
+                    onDelete={() => deleteSetMutation.mutate({ setId: set.id, date: benchSessionDate, lift: currentLift })}
+                    onEdit={(w, r) => editSetMutation.mutate({ setId: set.id, weight: w, reps: r, date: benchSessionDate, lift: currentLift })}
                     isNew={set.id === newSetId}
                     prLabels={prSetMap.get(set.id) ?? []}
                   />
@@ -1737,7 +1791,7 @@ function Tracker() {
             )}
 
             {/* Templates */}
-            <TemplatesPanel onApplySet={(w, r) => { setWeightInput(String(w)); setRepsInput(String(r)); weightRef.current?.focus(); }} />
+            <TemplatesPanel lift={currentLift} onApplySet={(w, r) => { setWeightInput(String(w)); setRepsInput(String(r)); weightRef.current?.focus(); }} />
 
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-muted-foreground" />
@@ -1749,7 +1803,7 @@ function Tracker() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Trophy className="w-4 h-4 text-yellow-400" />
-                  <h3 className="font-display text-sm font-semibold text-foreground uppercase tracking-wide">Leaderboard</h3>
+                  <h3 className="font-display text-sm font-semibold text-foreground uppercase tracking-wide">Bench Press Leaderboard</h3>
                 </div>
                 <button onClick={() => setShowProfile(true)}
                   className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors">

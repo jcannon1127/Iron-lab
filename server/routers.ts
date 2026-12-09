@@ -33,9 +33,12 @@ import {
   upsertDailyLog,
   deleteDailyLog,
   updateBodyGoals,
+  getLiftDays,
 } from "./db";
+import { LIFTS, defaultRepGoal, liftLabel } from "../shared/lifts";
 
-const REP_GOAL = 100;
+/** Which lift a call is about. Left out, it means bench press, so older app builds keep working. */
+const liftInput = z.enum(LIFTS).default("bench_press");
 
 /** A real calendar day as YYYY-MM-DD (rejects 2026-02-31 and the like). */
 const dateString = z
@@ -71,8 +74,11 @@ export const appRouter = router({
 
   workout: router({
     /** Get all sessions for the current user with their sets (newest first) */
-    getSessions: protectedProcedure.query(async ({ ctx }) => {
-      const sessions = (await getUserSessions(ctx.user.id)).filter((session) => session.sport === "bench_press");
+    getSessions: protectedProcedure
+      .input(z.object({ lift: liftInput }).optional())
+      .query(async ({ ctx, input }) => {
+      const lift = input?.lift ?? "bench_press";
+      const sessions = (await getUserSessions(ctx.user.id)).filter((session) => session.sport === lift);
       const withSets = await Promise.all(
         sessions.map(async (session) => {
           const sets = await getSessionSets(session.id);
@@ -82,13 +88,18 @@ export const appRouter = router({
       return withSets;
     }),
 
+    /** Every day with at least one rep of any lift (for the Body tab) */
+    getLiftDays: protectedProcedure.query(async ({ ctx }) => getLiftDays(ctx.user.id)),
+
     /** Get or create today's session */
     getTodaySession: protectedProcedure
-      .input(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).optional())
+      .input(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), lift: liftInput }).optional())
       .query(async ({ ctx, input }) => {
+        const lift = input?.lift ?? "bench_press";
+        const REP_GOAL = defaultRepGoal(lift);
         const today = input?.date ?? new Date().toISOString().slice(0, 10);
         const isToday = today === new Date().toISOString().slice(0, 10);
-        let session = await getSessionsByDateAndSport(ctx.user.id, today, "bench_press");
+        let session = await getSessionsByDateAndSport(ctx.user.id, today, lift);
         // Only auto-create session for today, not for past dates
         if (!session && isToday) {
           session = await createSession({
@@ -99,10 +110,10 @@ export const appRouter = router({
             totalReps: 0,
             totalVolume: 0,
             completed: false,
-            sport: "bench_press",
+            sport: lift,
           });
         }
-        if (!session) return { id: 0, date: today, label: formatDateLabel(today), goal: REP_GOAL, totalReps: 0, totalVolume: 0, completed: false, sets: [], userId: ctx.user.id, createdAt: new Date(), updatedAt: new Date(), sport: 'bench_press' as const, totalYards: 0, swimYardsGoal: 1500 };
+        if (!session) return { id: 0, date: today, label: formatDateLabel(today), goal: REP_GOAL, totalReps: 0, totalVolume: 0, completed: false, sets: [], userId: ctx.user.id, createdAt: new Date(), updatedAt: new Date(), sport: lift, totalYards: 0, swimYardsGoal: 1500 };
         const sets = await getSessionSets(session.id);
         return { ...session, sets };
       }),
@@ -113,10 +124,13 @@ export const appRouter = router({
         weight: z.number().positive(),
         reps: z.number().int().positive(),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        lift: liftInput,
       }))
       .mutation(async ({ ctx, input }) => {
+        const lift = input.lift;
+        const REP_GOAL = defaultRepGoal(lift);
         const today = input.date ?? new Date().toISOString().slice(0, 10);
-        let session = await getSessionsByDateAndSport(ctx.user.id, today, "bench_press");
+        let session = await getSessionsByDateAndSport(ctx.user.id, today, lift);
         if (!session) {
           session = await createSession({
             userId: ctx.user.id,
@@ -126,7 +140,7 @@ export const appRouter = router({
             totalReps: 0,
             totalVolume: 0,
             completed: false,
-            sport: "bench_press",
+            sport: lift,
           });
         }
         const volume = input.weight * input.reps;
@@ -136,38 +150,38 @@ export const appRouter = router({
           weight: input.weight,
           reps: input.reps,
           volume,
-          sport: "bench_press",
+          sport: lift,
           performedAt: Date.now(),
         });
         const allSets = await getSessionSets(session.id);
         const totalReps = allSets.reduce((sum, s) => sum + (s.reps ?? 0), 0);
         const totalVolume = allSets.reduce((sum, s) => sum + (s.volume ?? 0), 0);
-        await updateSessionTotals(session.id, totalReps, totalVolume, REP_GOAL);
-        return { set: newSet, sessionId: session.id, totalReps, totalVolume, completed: totalReps >= REP_GOAL };
+        await updateSessionTotals(session.id, totalReps, totalVolume, session.goal);
+        return { set: newSet, sessionId: session.id, totalReps, totalVolume, completed: totalReps >= session.goal };
       }),
 
     /** Delete a set and recalculate totals */
     deleteSet: protectedProcedure
-      .input(z.object({ setId: z.number().int().positive(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }))
+      .input(z.object({ setId: z.number().int().positive(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), lift: liftInput }))
       .mutation(async ({ ctx, input }) => {
         const today = input.date ?? new Date().toISOString().slice(0, 10);
-        const session = await getSessionsByDateAndSport(ctx.user.id, today, "bench_press");
+        const session = await getSessionsByDateAndSport(ctx.user.id, today, input.lift);
         if (!session) throw new Error("No session found for today");
         await deleteSet(input.setId, ctx.user.id);
         const allSets = await getSessionSets(session.id);
         const totalReps = allSets.reduce((sum, s) => sum + (s.reps ?? 0), 0);
         const totalVolume = allSets.reduce((sum, s) => sum + (s.volume ?? 0), 0);
-        await updateSessionTotals(session.id, totalReps, totalVolume, REP_GOAL);
+        await updateSessionTotals(session.id, totalReps, totalVolume, session.goal);
         await recomputePRsForUser(ctx.user.id);
-        return { totalReps, totalVolume, completed: totalReps >= REP_GOAL };
+        return { totalReps, totalVolume, completed: totalReps >= session.goal };
       }),
 
     /** Edit a set's weight and reps, recalculate session totals */
     editSet: protectedProcedure
-      .input(z.object({ setId: z.number().int().positive(), weight: z.number().positive(), reps: z.number().int().positive(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }))
+      .input(z.object({ setId: z.number().int().positive(), weight: z.number().positive(), reps: z.number().int().positive(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), lift: liftInput }))
       .mutation(async ({ ctx, input }) => {
         const today = input.date ?? new Date().toISOString().slice(0, 10);
-        const session = await getSessionsByDateAndSport(ctx.user.id, today, "bench_press");
+        const session = await getSessionsByDateAndSport(ctx.user.id, today, input.lift);
         if (!session) throw new Error("No session found for today");
         await editSet(input.setId, ctx.user.id, input.weight, input.reps);
         const allSets = await getSessionSets(session.id);
@@ -180,10 +194,11 @@ export const appRouter = router({
 
     /** Update the rep goal for today's session */
     updateGoal: protectedProcedure
-      .input(z.object({ goal: z.number().int().min(1).max(1000), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }))
+      .input(z.object({ goal: z.number().int().min(1).max(1000), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), lift: liftInput }))
       .mutation(async ({ ctx, input }) => {
+        const lift = input.lift;
         const today = input.date ?? new Date().toISOString().slice(0, 10);
-        let session = await getSessionsByDateAndSport(ctx.user.id, today, "bench_press");
+        let session = await getSessionsByDateAndSport(ctx.user.id, today, lift);
         if (!session) {
           session = await createSession({
             userId: ctx.user.id,
@@ -193,7 +208,7 @@ export const appRouter = router({
             totalReps: 0,
             totalVolume: 0,
             completed: false,
-            sport: "bench_press",
+            sport: lift,
           });
         } else {
           // Persist the goal column AND recompute completed flag
@@ -203,17 +218,20 @@ export const appRouter = router({
       }),
 
     /** Templates: list, create, delete */
-    getTemplates: protectedProcedure.query(async ({ ctx }) => {
-      return getUserTemplates(ctx.user.id);
+    getTemplates: protectedProcedure
+      .input(z.object({ lift: liftInput }).optional())
+      .query(async ({ ctx, input }) => {
+      return getUserTemplates(ctx.user.id, input?.lift ?? "bench_press");
     }),
 
     createTemplate: protectedProcedure
       .input(z.object({
         name: z.string().min(1).max(64),
         sets: z.array(z.object({ weight: z.number().positive(), reps: z.number().int().positive() })).min(1).max(20),
+        lift: liftInput,
       }))
       .mutation(async ({ ctx, input }) => {
-        return createTemplate(ctx.user.id, input.name, input.sets);
+        return createTemplate(ctx.user.id, input.name, input.sets, input.lift);
       }),
 
     deleteTemplate: protectedProcedure
@@ -225,18 +243,20 @@ export const appRouter = router({
 
     /** Reset (delete) the selected session */
     resetToday: protectedProcedure
-      .input(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).optional())
+      .input(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), lift: liftInput }).optional())
       .mutation(async ({ ctx, input }) => {
       const today = input?.date ?? new Date().toISOString().slice(0, 10);
-      const session = await getSessionsByDateAndSport(ctx.user.id, today, "bench_press");
+      const session = await getSessionsByDateAndSport(ctx.user.id, today, input?.lift ?? "bench_press");
       if (session) await deleteSession(session.id, ctx.user.id);
       await recomputePRsForUser(ctx.user.id);
       return { success: true };
       }),
 
     /** Get user's personal records */
-    getPRs: protectedProcedure.query(async ({ ctx }) => {
-      return getUserPRs(ctx.user.id);
+    getPRs: protectedProcedure
+      .input(z.object({ lift: liftInput }).optional())
+      .query(async ({ ctx, input }) => {
+      return getUserPRs(ctx.user.id, input?.lift ?? "bench_press");
     }),
 
     /** Check PRs after adding a set — called client-side after addSet */
@@ -247,18 +267,21 @@ export const appRouter = router({
         reps: z.number().int().positive(),
         sessionVolume: z.number().int().nonnegative(),
         sessionDate: z.string(),
+        lift: liftInput,
       }))
       .mutation(async ({ ctx, input }) => {
+        const lift = input.lift;
+        const name = lift === "bench_press" ? "" : `${liftLabel(lift)}: `;
         const newPRs: string[] = [];
         // Max weight PR
-        const isMaxWeight = await checkAndUpdatePR(ctx.user.id, "maxWeight", input.weight, input.sessionDate, input.setId);
-        if (isMaxWeight) newPRs.push(`New max weight: ${input.weight} lbs!`);
+        const isMaxWeight = await checkAndUpdatePR(ctx.user.id, "maxWeight", input.weight, input.sessionDate, input.setId, undefined, lift);
+        if (isMaxWeight) newPRs.push(`${name}New max weight: ${input.weight} lbs!`);
         // Best session volume PR
-        const isBestSession = await checkAndUpdatePR(ctx.user.id, "bestSession", input.sessionVolume, input.sessionDate, input.setId);
-        if (isBestSession) newPRs.push(`New best session volume: ${input.sessionVolume.toLocaleString()} lbs!`);
+        const isBestSession = await checkAndUpdatePR(ctx.user.id, "bestSession", input.sessionVolume, input.sessionDate, input.setId, undefined, lift);
+        if (isBestSession) newPRs.push(`${name}New best session volume: ${input.sessionVolume.toLocaleString()} lbs!`);
         // Best reps at this weight PR
-        const isBestReps = await checkAndUpdatePR(ctx.user.id, "bestRepsAtWeight", input.reps, input.sessionDate, input.setId, input.weight);
-        if (isBestReps) newPRs.push(`New best reps at ${input.weight} lbs: ${input.reps} reps!`);
+        const isBestReps = await checkAndUpdatePR(ctx.user.id, "bestRepsAtWeight", input.reps, input.sessionDate, input.setId, input.weight, lift);
+        if (isBestReps) newPRs.push(`${name}New best reps at ${input.weight} lbs: ${input.reps} reps!`);
         return { newPRs };
       }),
   }),

@@ -22,6 +22,13 @@
       "when": 1796840109507,
       "tag": "0002_body_tracker",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796842253817,
+      "tag": "0003_lifts",
+      "breakpoints": true
     }
   ]
 }

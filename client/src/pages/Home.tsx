@@ -42,8 +42,10 @@ import {
   Droplets,
   Clock,
   MapPin,
+  Scale,
 } from "lucide-react";
 import { HealthKitBanner, HealthKitSaveButton } from "@/components/HealthKitSync";
+import BodyTracker from "@/components/BodyTracker";
 
 // ─── Animated Number ──────────────────────────────────────────────────────────
 function AnimatedNumber({ value, className }: { value: number; className?: string }) {
@@ -705,7 +707,7 @@ function Tracker() {
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
 
   // ── Sport selector ──────────────────────────────────────────────────────────
-  const [currentSport, setCurrentSport] = useState<"bench" | "swim">("bench");
+  const [currentSport, setCurrentSport] = useState<"bench" | "swim" | "body">("bench");
 
   // ── Date state (must be before queries) ─────────────────────────────────────
   const todayStr = useMemo(() => {
@@ -1026,11 +1028,11 @@ function Tracker() {
           <div className="flex items-center justify-between h-14">
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-md bg-primary flex items-center justify-center flex-shrink-0">
-                {currentSport === "swim" ? <Waves className="w-4 h-4 text-primary-foreground" /> : <Dumbbell className="w-4 h-4 text-primary-foreground" />}
+                {currentSport === "swim" ? <Waves className="w-4 h-4 text-primary-foreground" /> : currentSport === "body" ? <Scale className="w-4 h-4 text-primary-foreground" /> : <Dumbbell className="w-4 h-4 text-primary-foreground" />}
               </div>
               <div>
                 <h1 className="font-display text-base font-semibold text-foreground leading-none tracking-wide uppercase">
-                  {currentSport === "swim" ? "Swimming" : "Bench Press"}
+                  {currentSport === "swim" ? "Swimming" : currentSport === "body" ? "Body" : "Bench Press"}
                 </h1>
                 <p className="text-xs text-muted-foreground leading-none mt-0.5">Iron Lab{user?.name ? ` · ${user.name}` : ""}</p>
               </div>
@@ -1057,6 +1059,17 @@ function Tracker() {
                   }`}>
                   <Waves className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Swim</span>
+                </button>
+                <button
+                  onClick={() => setCurrentSport("body")}
+                  aria-label="Body: weight and habits"
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-display font-semibold uppercase tracking-wide transition-all duration-150 ${
+                    currentSport === "body"
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}>
+                  <Scale className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Body</span>
                 </button>
               </div>
               {currentSport === "bench" && (
@@ -1111,8 +1124,11 @@ function Tracker() {
       {/* ── HealthKit Connect Banner (iOS only) ── */}
       <HealthKitBanner />
 
+      {/* ── Body tab: its own progress bar and content ── */}
+      {currentSport === "body" && <BodyTracker todayStr={todayStr} />}
+
       {/* ── Progress Bar ── */}
-      <div className="border-b border-border bg-card/50">
+      <div className={currentSport === "body" ? "hidden" : "border-b border-border bg-card/50"}>
         <div className="container py-3">
           {currentSport === "bench" ? (
             <>
@@ -1167,7 +1183,7 @@ function Tracker() {
       </div>
 
       {/* ── Main Content ── */}
-      <div className="container py-6">
+      <div className={currentSport === "body" ? "hidden" : "container py-6"}>
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6">
 
           {/* ── Left: Current Session ── */}

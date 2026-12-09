@@ -10,6 +10,8 @@ import {
   userProfiles,
   personalRecords,
   passwordResetTokens,
+  dailyLogs,
+  type DailyLog,
   type InsertUser,
   type InsertWorkoutSession,
   type InsertWorkoutSet,
@@ -459,6 +461,8 @@ export async function deleteUser(userId: number): Promise<void> {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   // All related rows cascade-delete via FK constraints (sessions, sets, templates, profile, PRs, tokens)
+  // Daily logs are removed explicitly as well, so account deletion never leaves body data behind.
+  await db.delete(dailyLogs).where(eq(dailyLogs.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 }
 
@@ -547,4 +551,68 @@ export async function markSwimSessionComplete(sessionId: number): Promise<void> 
   await db.update(workoutSessions)
     .set({ completed: true, updatedAt: new Date() })
     .where(eq(workoutSessions.id, sessionId));
+}
+
+// ─── Body tracker helpers (daily weight and habits) ───────────────────────────
+
+export type DailyLogInput = {
+  date: string;
+  weight: number | null;
+  steps: number | null;
+  sleepHours: number | null;
+  saltyMeals: number;
+  dietSodas: number;
+  strength: boolean;
+  notes: string | null;
+};
+
+export async function getDailyLogs(userId: number): Promise<DailyLog[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db
+    .select()
+    .from(dailyLogs)
+    .where(eq(dailyLogs.userId, userId))
+    .orderBy(desc(dailyLogs.date));
+}
+
+/** One row per user per day: saving a day again replaces that day's values. */
+export async function upsertDailyLog(userId: number, data: DailyLogInput): Promise<DailyLog> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const { date, ...values } = data;
+  const result = await db
+    .insert(dailyLogs)
+    .values({ userId, date, ...values })
+    .onConflictDoUpdate({
+      target: [dailyLogs.userId, dailyLogs.date],
+      set: { ...values, updatedAt: new Date() },
+    })
+    .returning();
+  if (!result[0]) throw new Error("Failed to save daily log");
+  return result[0];
+}
+
+export async function deleteDailyLog(userId: number, date: string): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  await db.delete(dailyLogs).where(and(eq(dailyLogs.userId, userId), eq(dailyLogs.date, date)));
+}
+
+export async function updateBodyGoals(
+  userId: number,
+  startWeight: number | null,
+  goalWeight: number | null
+): Promise<UserProfile> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const result = await db
+    .insert(userProfiles)
+    .values({ userId, startWeight, goalWeight, updatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: userProfiles.userId,
+      set: { startWeight, goalWeight, updatedAt: new Date() },
+    })
+    .returning();
+  return result[0]!;
 }

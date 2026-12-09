@@ -177,3 +177,9 @@
 - [ ] Sync the iOS wrapper against the current `dist/public` production bundle
 - [x] Resolve the Google sign-in iOS packaging warning — replaced the CocoaPods-only codetrix plugin with IronLabWebAuthPlugin.swift (ASWebAuthenticationSession) + one-time server hand-off code; no Google SDK needed
 - [x] Resolve or replace the Apple sign-in plugin version mismatch with Capacitor 8 before TestFlight — replaced with native IronLabAppleSignInPlugin.swift; added Sign in with Apple entitlement; registered custom plugins (incl. HealthKit, which was never registered) via IronLabViewController
+- [x] Body tab — daily weight and habit log (weight, steps, sleep, salty meals, diet sodas, strength, notes)
+- [x] daily_logs table (one row per user per day) and start/goal weight on user_profiles; migration 0002_body_tracker
+- [x] body router: getLogs, saveLog, deleteLog, setGoals; account deletion removes daily logs
+- [x] Body tab UI: goal progress bar, weight chart, last-7-days summary, salt check, history with bench/swim chips
+- [x] Privacy policy lists body and habit data
+- [ ] Apply migration 0002_body_tracker to the production database before deploying

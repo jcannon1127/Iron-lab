@@ -29,9 +29,22 @@ import {
   markSwimSessionComplete,
   updatePoolLengthAndGoal,
   getSwimLeaderboard,
+  getDailyLogs,
+  upsertDailyLog,
+  deleteDailyLog,
+  updateBodyGoals,
 } from "./db";
 
 const REP_GOAL = 100;
+
+/** A real calendar day as YYYY-MM-DD (rejects 2026-02-31 and the like). */
+const dateString = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((s) => {
+    const d = new Date(s + "T00:00:00Z");
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+  }, "Not a valid date");
 
 function formatDateLabel(iso: string): string {
   const d = new Date(iso + "T12:00:00");
@@ -403,6 +416,55 @@ export const appRouter = router({
       .query(async ({ input }) => {
         const date = input.date ?? new Date().toISOString().slice(0, 10);
         return getSwimLeaderboard(date);
+      }),
+  }),
+
+  body: router({
+    /** All of the current user's daily logs (newest first) plus their weight goals */
+    getLogs: protectedProcedure.query(async ({ ctx }) => {
+      const [logs, profile] = await Promise.all([getDailyLogs(ctx.user.id), getUserProfile(ctx.user.id)]);
+      return {
+        logs,
+        startWeight: profile?.startWeight ?? null,
+        goalWeight: profile?.goalWeight ?? null,
+      };
+    }),
+
+    /** Save one day. The date always comes from the client so it is the user's local day. */
+    saveLog: protectedProcedure
+      .input(z.object({
+        date: dateString,
+        weight: z.number().min(50).max(700).nullable(),
+        steps: z.number().int().min(0).max(200000).nullable(),
+        sleepHours: z.number().min(0).max(24).nullable(),
+        saltyMeals: z.number().int().min(0).max(20),
+        dietSodas: z.number().int().min(0).max(20),
+        strength: z.boolean(),
+        notes: z.string().max(1000).nullable(),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const notes = input.notes?.trim() ? input.notes.trim() : null;
+        const weight = input.weight == null ? null : Math.round(input.weight * 10) / 10;
+        return upsertDailyLog(ctx.user.id, { ...input, weight, notes });
+      }),
+
+    /** Delete one day */
+    deleteLog: protectedProcedure
+      .input(z.object({ date: dateString }))
+      .mutation(async ({ ctx, input }) => {
+        await deleteDailyLog(ctx.user.id, input.date);
+        return { success: true } as const;
+      }),
+
+    /** Set starting and goal body weight (lbs) */
+    setGoals: protectedProcedure
+      .input(z.object({
+        startWeight: z.number().min(50).max(700).nullable(),
+        goalWeight: z.number().min(50).max(700).nullable(),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const profile = await updateBodyGoals(ctx.user.id, input.startWeight, input.goalWeight);
+        return { startWeight: profile.startWeight, goalWeight: profile.goalWeight };
       }),
   }),
 

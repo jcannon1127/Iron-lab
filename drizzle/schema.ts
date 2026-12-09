@@ -9,6 +9,7 @@ import {
   timestamp,
   varchar,
   bigint,
+  unique,
 } from "drizzle-orm/pg-core";
 
 // ─── Enums ────────────────────────────────────────────────────────────────────
@@ -123,6 +124,9 @@ export const userProfiles = pgTable("user_profiles", {
   // Swimming additions
   poolLength: poolLengthEnum("poolLength").notNull().default("25yd"),
   swimYardsGoal: integer("swimYardsGoal").notNull().default(1500),
+  // Body tracker additions (lbs)
+  startWeight: real("startWeight"),
+  goalWeight: real("goalWeight"),
 });
 
 export type UserProfile = typeof userProfiles.$inferSelect;
@@ -158,3 +162,29 @@ export const passwordResetTokens = pgTable("password_reset_tokens", {
 
 export type PasswordResetToken = typeof passwordResetTokens.$inferSelect;
 export type InsertPasswordResetToken = typeof passwordResetTokens.$inferInsert;
+
+// ─── Daily Logs (body weight and habits) ──────────────────────────────────────
+
+export const dailyLogs = pgTable(
+  "daily_logs",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("userId")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    date: varchar("date", { length: 10 }).notNull(),
+    weight: real("weight"),
+    steps: integer("steps"),
+    sleepHours: real("sleepHours"),
+    saltyMeals: integer("saltyMeals").notNull().default(0),
+    dietSodas: integer("dietSodas").notNull().default(0),
+    strength: boolean("strength").notNull().default(false),
+    notes: text("notes"),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().notNull(),
+  },
+  (t) => [unique("daily_logs_userId_date_unique").on(t.userId, t.date)]
+);
+
+export type DailyLog = typeof dailyLogs.$inferSelect;
+export type InsertDailyLog = typeof dailyLogs.$inferInsert;

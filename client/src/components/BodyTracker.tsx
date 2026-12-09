@@ -1,0 +1,676 @@
+/**
+ * Iron Lab — Body tab
+ * Daily weight and habit log: weigh-ins, steps, sleep, salty meals, diet sodas,
+ * with progress toward a goal weight and a check on how salty days move the scale.
+ */
+
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { trpc } from "@/lib/trpc";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
+import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+import { CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
+import {
+  Calendar,
+  Check,
+  CupSoda,
+  Dumbbell,
+  Footprints,
+  Loader2,
+  Minus,
+  Moon,
+  Plus,
+  Scale,
+  Settings2,
+  Target,
+  Trash2,
+  TrendingDown,
+  Utensils,
+  Waves,
+  X,
+} from "lucide-react";
+import {
+  SALTY_DAY_MEALS,
+  SALT_CHECK_MIN_DAYS,
+  saltEffect,
+  weekSummary,
+  weightProgress,
+  type BodyLog,
+} from "@shared/body";
+
+type FormState = {
+  weight: string;
+  steps: string;
+  sleepHours: string;
+  saltyMeals: number;
+  dietSodas: number;
+  strength: boolean;
+  notes: string;
+};
+
+const EMPTY_FORM: FormState = {
+  weight: "",
+  steps: "",
+  sleepHours: "",
+  saltyMeals: 0,
+  dietSodas: 0,
+  strength: false,
+  notes: "",
+};
+
+function formFromLog(log: BodyLog | undefined): FormState {
+  if (!log) return EMPTY_FORM;
+  return {
+    weight: log.weight == null ? "" : String(log.weight),
+    steps: log.steps == null ? "" : String(log.steps),
+    sleepHours: log.sleepHours == null ? "" : String(log.sleepHours),
+    saltyMeals: log.saltyMeals,
+    dietSodas: log.dietSodas,
+    strength: log.strength,
+    notes: log.notes ?? "",
+  };
+}
+
+function dayLabel(date: string, withWeekday = true): string {
+  return new Date(date + "T12:00:00").toLocaleDateString("en-US", {
+    ...(withWeekday ? { weekday: "short" as const } : {}),
+    month: "short",
+    day: "numeric",
+  });
+}
+
+/** One decimal, without a trailing ".0". */
+function lbs(value: number): string {
+  return (Math.round(value * 10) / 10).toFixed(1).replace(/\.0$/, "");
+}
+
+function signedLbs(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  return `${rounded > 0 ? "+" : rounded < 0 ? "−" : ""}${Math.abs(rounded).toFixed(1)}`;
+}
+
+/** "" → null, a valid number → number, anything else → undefined (invalid). */
+function parseOptional(text: string): number | null | undefined {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+// ─── Small pieces ─────────────────────────────────────────────────────────────
+
+function Stepper({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange: (next: number) => void;
+}) {
+  return (
+    <div>
+      <div className="text-xs text-muted-foreground mb-1.5">{label}</div>
+      <div className="flex items-center rounded-md border border-border bg-background h-10">
+        <button
+          type="button"
+          aria-label={`One fewer: ${label}`}
+          onClick={() => onChange(Math.max(0, value - 1))}
+          className="w-10 h-full flex items-center justify-center text-primary hover:bg-border/50 rounded-l-md transition-colors"
+        >
+          <Minus className="w-4 h-4" />
+        </button>
+        <output className="flex-1 text-center font-display text-xl font-bold text-foreground tabular-nums">{value}</output>
+        <button
+          type="button"
+          aria-label={`One more: ${label}`}
+          onClick={() => onChange(Math.min(20, value + 1))}
+          className="w-10 h-full flex items-center justify-center text-primary hover:bg-border/50 rounded-r-md transition-colors"
+        >
+          <Plus className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function GoalEditor({
+  start,
+  goal,
+  saving,
+  onSave,
+  onClose,
+}: {
+  start: number | null;
+  goal: number | null;
+  saving: boolean;
+  onSave: (start: number | null, goal: number | null) => void;
+  onClose: () => void;
+}) {
+  const [startText, setStartText] = useState(start == null ? "" : String(start));
+  const [goalText, setGoalText] = useState(goal == null ? "" : String(goal));
+
+  const submit = () => {
+    const s = parseOptional(startText);
+    const g = parseOptional(goalText);
+    const bad = (n: number | null | undefined) => n === undefined || (n != null && (n < 50 || n > 700));
+    if (bad(s) || bad(g)) {
+      toast.error("Enter weights between 50 and 700 lbs, or leave a box empty.");
+      return;
+    }
+    onSave(s ?? null, g ?? null);
+  };
+
+  return (
+    <div className="rounded-lg border border-primary/40 bg-card p-4">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="font-display text-sm font-semibold text-foreground uppercase tracking-wide">Weight Goal</h3>
+        <button onClick={onClose} aria-label="Close" className="text-muted-foreground hover:text-foreground">
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label htmlFor="body-start-weight" className="text-xs text-muted-foreground mb-1.5 block">Starting weight (lbs)</label>
+          <Input id="body-start-weight" type="number" inputMode="decimal" step="0.1" placeholder="e.g. 220"
+            value={startText} onChange={(e) => setStartText(e.target.value)} className="font-display text-lg h-10" />
+        </div>
+        <div>
+          <label htmlFor="body-goal-weight" className="text-xs text-muted-foreground mb-1.5 block">Goal weight (lbs)</label>
+          <Input id="body-goal-weight" type="number" inputMode="decimal" step="0.1" placeholder="e.g. 200"
+            value={goalText} onChange={(e) => setGoalText(e.target.value)} className="font-display text-lg h-10" />
+        </div>
+      </div>
+      <Button onClick={submit} disabled={saving} className="mt-3 font-display font-semibold uppercase tracking-wide">
+        {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save Goal"}
+      </Button>
+    </div>
+  );
+}
+
+function WeightChart({ logs, goal }: { logs: BodyLog[]; goal: number | null }) {
+  const data = useMemo(
+    () =>
+      logs
+        .filter((l) => l.weight != null)
+        .sort((a, b) => (a.date < b.date ? -1 : 1))
+        .slice(-60)
+        .map((l) => ({ label: dayLabel(l.date, false), weight: l.weight as number })),
+    [logs]
+  );
+
+  const domain = useMemo<[number, number]>(() => {
+    const values = data.map((d) => d.weight);
+    if (goal != null) values.push(goal);
+    if (values.length === 0) return [0, 1];
+    return [Math.floor((Math.min(...values) - 2) / 5) * 5, Math.ceil((Math.max(...values) + 2) / 5) * 5];
+  }, [data, goal]);
+
+  /** Round-number gridlines: every 5 lbs, or every 10 once the range is wide. */
+  const ticks = useMemo(() => {
+    const step = domain[1] - domain[0] > 40 ? 10 : 5;
+    const out: number[] = [];
+    for (let v = Math.ceil(domain[0] / step) * step; v <= domain[1]; v += step) out.push(v);
+    return out;
+  }, [domain]);
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="flex items-center gap-2 mb-3">
+        <TrendingDown className="w-4 h-4 text-muted-foreground" />
+        <h3 className="font-display text-sm font-semibold text-foreground uppercase tracking-wide">Weight</h3>
+      </div>
+      {data.length === 0 ? (
+        <p className="text-sm text-muted-foreground py-6 text-center">Your weigh-ins will appear here.</p>
+      ) : (
+        <ChartContainer config={{ weight: { label: "Weight", color: "var(--primary)" } }} className="h-44 w-full">
+          <LineChart data={data} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+            <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
+            <XAxis dataKey="label" tick={{ fontSize: 10, fill: "var(--muted-foreground)" }} axisLine={false} tickLine={false} minTickGap={24} />
+            <YAxis domain={domain} ticks={ticks} interval={0} tick={{ fontSize: 10, fill: "var(--muted-foreground)" }} axisLine={false} tickLine={false} />
+            <ChartTooltip content={<ChartTooltipContent formatter={(v) => [`${lbs(Number(v))} lbs`, "Weight"]} />} />
+            {goal != null && (
+              <ReferenceLine
+                y={goal}
+                stroke="oklch(0.68 0.18 145)"
+                strokeDasharray="5 4"
+                label={{ value: `Goal ${lbs(goal)}`, position: "insideBottomRight", fontSize: 10, fill: "oklch(0.68 0.18 145)" }}
+              />
+            )}
+            <Line type="monotone" dataKey="weight" stroke="var(--primary)" strokeWidth={2.5}
+              dot={{ r: 3, fill: "var(--card)", stroke: "var(--primary)", strokeWidth: 2 }}
+              activeDot={{ r: 5 }} isAnimationActive={false} />
+          </LineChart>
+        </ChartContainer>
+      )}
+    </div>
+  );
+}
+
+// ─── Body tab ─────────────────────────────────────────────────────────────────
+
+export default function BodyTracker({ todayStr }: { todayStr: string }) {
+  const utils = trpc.useUtils();
+  const { data, isLoading, isError } = trpc.body.getLogs.useQuery(undefined);
+  const { data: benchSessions } = trpc.workout.getSessions.useQuery(undefined);
+  const { data: swimSessions } = trpc.swim.getSessions.useQuery(undefined);
+
+  const logs = useMemo<BodyLog[]>(() => data?.logs ?? [], [data]);
+  const byDate = useMemo(() => new Map(logs.map((l) => [l.date, l])), [logs]);
+
+  /** Dates with a bench session that has sets, or a swim with yardage. */
+  const benchDates = useMemo(
+    () => new Set((benchSessions ?? []).filter((s) => s.totalReps > 0).map((s) => s.date)),
+    [benchSessions]
+  );
+  const swimDates = useMemo(
+    () => new Set((swimSessions ?? []).filter((s) => (s.totalYards ?? 0) > 0).map((s) => s.date)),
+    [swimSessions]
+  );
+
+  const [date, setDate] = useState(todayStr);
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [dirty, setDirty] = useState(false);
+  const [showGoalEditor, setShowGoalEditor] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const saved = byDate.get(date);
+  const savedStamp = saved ? String(saved.date) + JSON.stringify(formFromLog(saved)) : "none";
+
+  // Load the selected day into the form. Unsaved typing is kept if the data refreshes underneath.
+  useEffect(() => {
+    if (dirty) return;
+    setForm(formFromLog(saved));
+    setConfirmDelete(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [date, savedStamp]);
+
+  const edit = (patch: Partial<FormState>) => {
+    setForm((f) => ({ ...f, ...patch }));
+    setDirty(true);
+  };
+
+  const pickDate = (next: string) => {
+    if (!next || next === date) return;
+    setDirty(false);
+    setDate(next);
+  };
+
+  const saveMutation = trpc.body.saveLog.useMutation({
+    onSuccess: (_row, vars) => {
+      setDirty(false);
+      utils.body.getLogs.invalidate();
+      toast.success(`Saved ${dayLabel(vars.date)}`);
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const deleteMutation = trpc.body.deleteLog.useMutation({
+    onSuccess: () => {
+      setDirty(false);
+      setConfirmDelete(false);
+      utils.body.getLogs.invalidate();
+      toast.info("Day deleted");
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const goalsMutation = trpc.body.setGoals.useMutation({
+    onSuccess: () => {
+      utils.body.getLogs.invalidate();
+      setShowGoalEditor(false);
+      toast.success("Goal saved");
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
+  const save = () => {
+    const weight = parseOptional(form.weight);
+    const steps = parseOptional(form.steps);
+    const sleepHours = parseOptional(form.sleepHours);
+    if (weight === undefined || (weight != null && (weight < 50 || weight > 700))) {
+      toast.error("Weight should be between 50 and 700 lbs.");
+      return;
+    }
+    if (steps === undefined || (steps != null && (steps < 0 || steps > 200000))) {
+      toast.error("Steps should be between 0 and 200,000.");
+      return;
+    }
+    if (sleepHours === undefined || (sleepHours != null && (sleepHours < 0 || sleepHours > 24))) {
+      toast.error("Sleep should be between 0 and 24 hours.");
+      return;
+    }
+    saveMutation.mutate({
+      date,
+      weight,
+      steps: steps == null ? null : Math.round(steps),
+      sleepHours,
+      saltyMeals: form.saltyMeals,
+      dietSodas: form.dietSodas,
+      strength: form.strength,
+      notes: form.notes.trim() ? form.notes.trim().slice(0, 1000) : null,
+    });
+  };
+
+  const progress = useMemo(
+    () => weightProgress(logs, data?.startWeight ?? null, data?.goalWeight ?? null),
+    [logs, data]
+  );
+  const week = useMemo(
+    () => weekSummary(logs, todayStr, [...Array.from(benchDates), ...Array.from(swimDates)]),
+    [logs, todayStr, benchDates, swimDates]
+  );
+  const salt = useMemo(() => saltEffect(logs), [logs]);
+
+  const losing = progress.goal == null || progress.start == null || progress.goal <= progress.start;
+  const changeMagnitude = progress.change == null ? null : Math.abs(progress.change);
+  const movedTowardGoal = progress.change == null || progress.change === 0 ? null : losing ? progress.change < 0 : progress.change > 0;
+  const goalReached = progress.percent != null && progress.percent >= 100 && progress.latest != null;
+
+  if (isLoading) {
+    return (
+      <div className="container py-12 flex items-center justify-center">
+        <Loader2 className="w-6 h-6 text-primary animate-spin" />
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="container py-12 text-center">
+        <p className="text-sm text-muted-foreground">Your body log could not be loaded. Check your connection and reload the page.</p>
+      </div>
+    );
+  }
+
+  const history = [...logs].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 60);
+
+  return (
+    <>
+      {/* ── Progress Bar ── */}
+      <div className="border-b border-border bg-card/50">
+        <div className="container py-3">
+          <div className="flex items-center justify-between mb-1.5">
+            <div className="flex items-center gap-2">
+              <Target className="w-3.5 h-3.5 text-primary" />
+              <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                {progress.goal != null ? `${lbs(progress.goal)} lb Goal` : "No weight goal yet"}
+              </span>
+              <button onClick={() => setShowGoalEditor((v) => !v)} className="text-muted-foreground hover:text-primary transition-colors" title="Set start and goal weight">
+                <Settings2 className="w-3 h-3" />
+              </button>
+            </div>
+            {progress.percent != null && (
+              <span className="font-display text-sm font-semibold text-foreground">
+                {Math.round(progress.percent)}%
+                {progress.toGo != null && progress.toGo > 0 && (
+                  <span className="text-xs font-normal text-muted-foreground ml-2">{lbs(progress.toGo)} lbs to go</span>
+                )}
+              </span>
+            )}
+          </div>
+          <div className="h-2 rounded-full bg-border overflow-hidden">
+            <div className="h-full rounded-full transition-all duration-500"
+              style={{
+                width: `${progress.percent ?? 0}%`,
+                background: goalReached ? "oklch(0.68 0.18 145)" : "linear-gradient(90deg, oklch(0.65 0.18 45), oklch(0.72 0.18 45))",
+                boxShadow: goalReached ? "0 0 12px oklch(0.68 0.18 145 / 0.5)" : "0 0 12px oklch(0.72 0.18 45 / 0.4)",
+              }} />
+          </div>
+        </div>
+      </div>
+
+      <div className="container py-6">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6">
+          {/* ── Left: stats and the daily log ── */}
+          <div className="space-y-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Scale className="w-4 h-4 text-primary" />
+                <h2 className="font-display text-lg font-semibold text-foreground uppercase tracking-wide">
+                  {date === todayStr ? "Today's Log" : dayLabel(date)}
+                </h2>
+              </div>
+              <input
+                type="date"
+                aria-label="Day to log"
+                value={date}
+                max={todayStr}
+                onChange={(e) => pickDate(e.target.value)}
+                className="text-xs bg-transparent border border-border rounded px-2 py-1 text-muted-foreground focus:outline-none focus:border-primary cursor-pointer"
+              />
+            </div>
+
+            {showGoalEditor && (
+              <GoalEditor
+                start={data?.startWeight ?? null}
+                goal={data?.goalWeight ?? null}
+                saving={goalsMutation.isPending}
+                onSave={(startWeight, goalWeight) => goalsMutation.mutate({ startWeight, goalWeight })}
+                onClose={() => setShowGoalEditor(false)}
+              />
+            )}
+
+            {/* Stats row */}
+            <div className="grid grid-cols-3 gap-3">
+              <div className="rounded-lg border border-border bg-card p-4">
+                <div className="flex items-center gap-1.5 text-muted-foreground mb-2">
+                  <Scale className="w-4 h-4" />
+                  <span className="text-xs font-medium uppercase tracking-wider">Latest</span>
+                </div>
+                <div className="font-display text-3xl font-bold text-foreground leading-none tabular-nums">
+                  {progress.latest ? lbs(progress.latest.weight) : progress.start != null ? lbs(progress.start) : "—"}
+                </div>
+                <div className="text-xs text-muted-foreground mt-1">
+                  {progress.latest ? `lbs · ${dayLabel(progress.latest.date)}` : progress.start != null ? "lbs · starting weight" : "no weigh-ins yet"}
+                </div>
+              </div>
+              <div className="rounded-lg border border-border bg-card p-4">
+                <div className="flex items-center gap-1.5 text-muted-foreground mb-2">
+                  <TrendingDown className="w-4 h-4" />
+                  <span className="text-xs font-medium uppercase tracking-wider">
+                    {progress.change != null && progress.change > 0 ? "Gained" : "Lost"}
+                  </span>
+                </div>
+                <div className={`font-display text-3xl font-bold leading-none tabular-nums ${movedTowardGoal === true ? "text-green-400" : movedTowardGoal === false ? "text-red-400" : "text-primary"}`}>
+                  {changeMagnitude != null ? lbs(changeMagnitude) : "—"}
+                </div>
+                <div className="text-xs text-muted-foreground mt-1">
+                  {progress.sevenDayAverage != null ? `lbs · 7-day avg ${lbs(progress.sevenDayAverage)}` : "lbs since start"}
+                </div>
+              </div>
+              <div className="rounded-lg border border-border bg-card p-4">
+                <div className="flex items-center gap-1.5 text-muted-foreground mb-2">
+                  <Target className="w-4 h-4" />
+                  <span className="text-xs font-medium uppercase tracking-wider">To Goal</span>
+                </div>
+                {progress.toGo != null ? (
+                  <>
+                    <div className="font-display text-3xl font-bold text-foreground leading-none tabular-nums">{lbs(progress.toGo)}</div>
+                    <div className="text-xs text-muted-foreground mt-1">lbs to {lbs(progress.goal as number)}</div>
+                  </>
+                ) : (
+                  <button onClick={() => setShowGoalEditor(true)} className="text-sm text-primary hover:underline text-left">
+                    Set a goal
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Daily log form */}
+            <form
+              className="rounded-lg border border-border bg-card p-4 space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                save();
+              }}
+            >
+              <h3 className="font-display text-sm font-semibold text-foreground uppercase tracking-wide">
+                {saved ? "Edit This Day" : "Log This Day"}
+              </h3>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <label htmlFor="body-weight" className="text-xs text-muted-foreground mb-1.5 block">Morning weight (lbs)</label>
+                  <Input id="body-weight" type="number" inputMode="decimal" step="0.1" placeholder="e.g. 220.0"
+                    value={form.weight} onChange={(e) => edit({ weight: e.target.value })} className="font-display text-lg h-10" />
+                </div>
+                <div>
+                  <label htmlFor="body-steps" className="text-xs text-muted-foreground mb-1.5 block">Steps</label>
+                  <Input id="body-steps" type="number" inputMode="numeric" step="1" placeholder="e.g. 8000"
+                    value={form.steps} onChange={(e) => edit({ steps: e.target.value })} className="font-display text-lg h-10" />
+                </div>
+                <div>
+                  <label htmlFor="body-sleep" className="text-xs text-muted-foreground mb-1.5 block">Sleep (hours)</label>
+                  <Input id="body-sleep" type="number" inputMode="decimal" step="0.1" placeholder="e.g. 7.5"
+                    value={form.sleepHours} onChange={(e) => edit({ sleepHours: e.target.value })} className="font-display text-lg h-10" />
+                </div>
+                <Stepper label="Salty or restaurant meals" value={form.saltyMeals} onChange={(saltyMeals) => edit({ saltyMeals })} />
+                <Stepper label="Diet sodas" value={form.dietSodas} onChange={(dietSodas) => edit({ dietSodas })} />
+                <div>
+                  <div className="text-xs text-muted-foreground mb-1.5">Other strength workout</div>
+                  <button id="body-strength" type="button" aria-pressed={form.strength}
+                    onClick={() => edit({ strength: !form.strength })}
+                    className={`w-full flex items-center justify-center gap-2 rounded-md border h-10 px-3 text-sm font-display font-semibold uppercase tracking-wide transition-colors ${
+                      form.strength
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background text-muted-foreground hover:text-foreground"
+                    }`}>
+                    {form.strength ? <Check className="w-4 h-4" /> : <Dumbbell className="w-4 h-4" />}
+                    {form.strength ? "Done" : "Not today"}
+                  </button>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Count a meal as salty if it was restaurant, takeout, fast food or mostly packaged. Bench and swim sessions are picked up from their own tabs.
+              </p>
+              <div>
+                <label htmlFor="body-notes" className="text-xs text-muted-foreground mb-1.5 block">Notes</label>
+                <textarea id="body-notes" rows={2} maxLength={1000} placeholder="Squats 3×8 at 135, travel day, ate late…"
+                  value={form.notes} onChange={(e) => edit({ notes: e.target.value })}
+                  className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-primary resize-y" />
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button type="submit" disabled={saveMutation.isPending}
+                  className="font-display font-semibold uppercase tracking-wide">
+                  {saveMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : saved ? "Update Day" : "Save Day"}
+                </Button>
+                {saved && (
+                  <button type="button" disabled={deleteMutation.isPending}
+                    onClick={() => (confirmDelete ? deleteMutation.mutate({ date }) : setConfirmDelete(true))}
+                    className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-destructive transition-colors">
+                    <Trash2 className="w-3 h-3" />
+                    {confirmDelete ? `Tap again to delete ${dayLabel(date)}` : "Delete this day"}
+                  </button>
+                )}
+                {dirty && <span className="text-xs text-muted-foreground">Unsaved changes</span>}
+              </div>
+            </form>
+          </div>
+
+          {/* ── Right: chart, week, salt check, history ── */}
+          <div className="space-y-5">
+            <WeightChart logs={logs} goal={progress.goal} />
+
+            <div className="rounded-lg border border-border bg-card p-4">
+              <div className="flex items-center gap-2 mb-3">
+                <Calendar className="w-4 h-4 text-muted-foreground" />
+                <h3 className="font-display text-sm font-semibold text-foreground uppercase tracking-wide">Last 7 Days</h3>
+              </div>
+              <div className="grid grid-cols-3 gap-x-3 gap-y-4">
+                {[
+                  { icon: <Footprints className="w-3.5 h-3.5" />, label: "Avg steps", value: week.averageSteps == null ? "—" : Math.round(week.averageSteps).toLocaleString() },
+                  { icon: <Dumbbell className="w-3.5 h-3.5" />, label: "Training days", value: String(week.trainingDays) },
+                  { icon: <Moon className="w-3.5 h-3.5" />, label: "Avg sleep (h)", value: week.averageSleep == null ? "—" : lbs(week.averageSleep) },
+                  { icon: <Utensils className="w-3.5 h-3.5" />, label: "Salty meals", value: String(week.saltyMeals) },
+                  { icon: <CupSoda className="w-3.5 h-3.5" />, label: "Diet sodas", value: String(week.dietSodas) },
+                ].map((item) => (
+                  <div key={item.label}>
+                    <div className="font-display text-2xl font-bold text-foreground leading-none tabular-nums">{item.value}</div>
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground mt-1">{item.icon}{item.label}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-border bg-card p-4">
+              <div className="flex items-center gap-2 mb-2">
+                <Utensils className="w-4 h-4 text-muted-foreground" />
+                <h3 className="font-display text-sm font-semibold text-foreground uppercase tracking-wide">Salt Check</h3>
+              </div>
+              {salt.ready ? (
+                <p className="text-sm text-foreground/90">
+                  After days with {SALTY_DAY_MEALS} or more salty meals, the scale moved{" "}
+                  <span className="font-display font-semibold text-primary">{signedLbs(salt.salty.averageChange as number)} lbs</span> by the next morning
+                  ({salt.salty.days} days). After other days it moved{" "}
+                  <span className="font-display font-semibold">{signedLbs(salt.other.averageChange as number)} lbs</span> ({salt.other.days} days).
+                  The gap is mostly water.
+                </p>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Weigh in on back-to-back mornings and this will show how much the scale moves after salty days.
+                  So far: {salt.salty.days} salty-day and {salt.other.days} other-day comparisons ({SALT_CHECK_MIN_DAYS} of each needed).
+                </p>
+              )}
+            </div>
+
+            <div>
+              <h3 className="font-display text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">History</h3>
+              {history.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-border p-6 text-center">
+                  <Scale className="w-6 h-6 text-muted-foreground/40 mx-auto mb-2" />
+                  <p className="text-sm text-muted-foreground">No days logged yet.</p>
+                  <p className="text-xs text-muted-foreground/60 mt-1">Save your first day to start the chart.</p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {history.map((log) => (
+                    <button
+                      key={log.date}
+                      type="button"
+                      onClick={() => {
+                        pickDate(log.date);
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                      aria-label={`Edit ${dayLabel(log.date)}`}
+                      className={`w-full text-left rounded-lg border bg-card p-3 transition-colors hover:border-primary/50 ${log.date === date ? "border-primary/60" : "border-border"}`}
+                    >
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="text-sm font-medium text-foreground">{dayLabel(log.date)}</span>
+                        <span className="font-display text-lg font-bold text-foreground tabular-nums">
+                          {log.weight == null ? "—" : lbs(log.weight)}
+                          {log.weight != null && <span className="text-xs font-normal text-muted-foreground ml-1">lbs</span>}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 mt-1.5">
+                        {benchDates.has(log.date) && <Chip tone="primary"><Dumbbell className="w-3 h-3" /> Bench</Chip>}
+                        {swimDates.has(log.date) && <Chip tone="swim"><Waves className="w-3 h-3" /> Swim</Chip>}
+                        {log.strength && <Chip tone="primary">Strength</Chip>}
+                        {log.steps != null && <Chip>{log.steps.toLocaleString()} steps</Chip>}
+                        {log.sleepHours != null && <Chip>{lbs(log.sleepHours)} h sleep</Chip>}
+                        {log.saltyMeals > 0 && <Chip tone={log.saltyMeals >= SALTY_DAY_MEALS ? "warn" : undefined}>Salty ×{log.saltyMeals}</Chip>}
+                        {log.dietSodas > 0 && <Chip>Diet soda ×{log.dietSodas}</Chip>}
+                      </div>
+                      {log.notes && <p className="text-xs text-muted-foreground mt-1.5 break-words whitespace-pre-wrap">{log.notes}</p>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Chip({ tone, children }: { tone?: "primary" | "swim" | "warn"; children: ReactNode }) {
+  const tones = {
+    primary: "border-primary/40 text-primary",
+    swim: "border-cyan-500/40 text-cyan-400",
+    warn: "border-yellow-500/40 bg-yellow-500/10 text-yellow-400",
+  } as const;
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] leading-4 ${tone ? tones[tone] : "border-border text-muted-foreground"}`}>
+      {children}
+    </span>
+  );
+}

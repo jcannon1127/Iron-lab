@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { clearSessionCookie } from "./auth";
+import { TRPCError } from "@trpc/server";
+import { EstimateError, MEAL_TEXT_MAX, estimateProtein, isEstimateConfigured } from "./proteinEstimate";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import {
@@ -454,6 +456,7 @@ export const appRouter = router({
         startWeight: profile?.startWeight ?? null,
         goalWeight: profile?.goalWeight ?? null,
         proteinGoal: profile?.proteinGoal ?? null,
+        estimateAvailable: isEstimateConfigured(),
       };
     }),
 
@@ -492,6 +495,27 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => {
         const log = await addDailyProtein(ctx.user.id, input.date, input.grams);
         return { date: log.date, protein: log.protein };
+      }),
+
+    /**
+     * Estimate the protein in a meal described in plain words. Saves nothing:
+     * the client shows the result and the user adds it with addProtein.
+     */
+    estimateProtein: protectedProcedure
+      .input(z.object({ text: z.string().trim().min(3, "Describe what you ate").max(MEAL_TEXT_MAX) }))
+      .mutation(async ({ ctx, input }) => {
+        try {
+          return await estimateProtein(ctx.user.id, input.text);
+        } catch (err) {
+          if (err instanceof EstimateError) {
+            const code = err.code === "limit" ? "TOO_MANY_REQUESTS"
+              : err.code === "not_food" ? "BAD_REQUEST"
+              : err.code === "not_configured" ? "PRECONDITION_FAILED"
+              : "INTERNAL_SERVER_ERROR";
+            throw new TRPCError({ code, message: err.message });
+          }
+          throw err;
+        }
       }),
 
     /** Set a day's protein total outright; null clears it */

@@ -84,7 +84,7 @@ describe("body.getLogs", () => {
   it("returns logs with null goals when the user has no profile", async () => {
     const caller = appRouter.createCaller(createContext(authedUser()));
     const result = await caller.body.getLogs();
-    expect(result).toEqual({ logs: [], startWeight: null, goalWeight: null, proteinGoal: null });
+    expect(result).toEqual({ logs: [], startWeight: null, goalWeight: null, proteinGoal: null, estimateAvailable: false });
     expect(db.getDailyLogs).toHaveBeenCalledWith(7);
   });
 

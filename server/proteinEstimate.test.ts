@@ -60,9 +60,9 @@ function authedUser(id = 7): AuthenticatedUser {
 const scramble = {
   isFood: true,
   items: [
-    { name: "3 large eggs", grams: 18.9 },
-    { name: "1 1/4 cups egg whites", grams: 32.5 },
-    { name: "1/2 cup cottage cheese", grams: 14 },
+    { name: "3 large eggs", proteinGrams: 18.9 },
+    { name: "1 1/4 cups egg whites", proteinGrams: 32.5 },
+    { name: "1/2 cup cottage cheese", proteinGrams: 14 },
   ],
   fractionEaten: 0.5,
   note: "",
@@ -92,10 +92,10 @@ describe("summarizeEstimate", () => {
     const r = summarizeEstimate({
       isFood: true,
       items: [
-        { name: "black coffee", grams: 0 },
-        { name: "  ", grams: 20 },
-        { name: "a whole cow", grams: 90000 },
-        { name: "toast", grams: -4 },
+        { name: "black coffee", proteinGrams: 0 },
+        { name: "  ", proteinGrams: 20 },
+        { name: "a whole cow", proteinGrams: 90000 },
+        { name: "toast", proteinGrams: -4 },
       ],
       fractionEaten: 7,
       note: "x".repeat(500),

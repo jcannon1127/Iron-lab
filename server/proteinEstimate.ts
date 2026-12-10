@@ -24,7 +24,7 @@ const EstimateSchema = z.object({
   isFood: z.boolean().describe("False when the text does not describe food or drink someone ate."),
   items: z.array(z.object({
     name: z.string().describe("The food, with the amount as described, e.g. '3 large eggs'."),
-    grams: z.number().describe("Grams of protein in the full amount of this item as described."),
+    proteinGrams: z.number().describe("Grams of PROTEIN in the full amount of this item. Never the weight of the food itself."),
   })),
   fractionEaten: z.number().describe("Share of the listed food the person actually ate, 0 to 1. 1 unless they say they ate only part."),
   note: z.string().describe("One short sentence on any assumption made, or an empty string."),
@@ -36,7 +36,7 @@ The user message is a description of something a person ate, in their own words,
 
 With a photo of a plate or bowl, identify each food and judge the amount from what is visible. With a photo of a nutrition label or package, read the protein per serving off it and assume one serving unless the words say otherwise. When there are words as well, they describe the photo: amounts, what is hidden, or how much was eaten. Say in the note what portion sizes you assumed from a photo.
 
-List each food with the protein in the full amount described, using typical nutrition values. Honour brand names and stated amounts. When an amount is missing, assume one ordinary serving and say so in the note. If the person says they ate only part of what they made (half, a third, two of four slices), list the whole amounts and put the share they ate in fractionEaten; otherwise fractionEaten is 1. Skip foods with no meaningful protein rather than listing zeros. If the text is not about food, set isFood to false and return no items.`;
+List each food with the protein in the full amount described, using typical nutrition values. Honour brand names and stated amounts. When an amount is missing, assume one ordinary serving and say so in the note. If the person says they ate only part of what they made (half, a third, two of four slices), list the whole amounts and put the share they ate in fractionEaten; otherwise fractionEaten is 1. proteinGrams is always grams of protein, not the weight of the food: a 170 g yogurt with 17 g of protein is 17, and two of them is 34. Skip foods with no meaningful protein rather than listing zeros. If the text is not about food, set isFood to false and return no items.`;
 
 export type ProteinEstimate = {
   items: { name: string; grams: number }[];
@@ -56,7 +56,7 @@ export class EstimateError extends Error {
 /** Turn the model's raw answer into safe, rounded numbers. */
 export function summarizeEstimate(raw: z.infer<typeof EstimateSchema>): ProteinEstimate {
   const items = raw.items
-    .map((i) => ({ name: i.name.trim().slice(0, 80), grams: Math.round(Math.min(Math.max(i.grams, 0), 500)) }))
+    .map((i) => ({ name: i.name.trim().slice(0, 80), grams: Math.round(Math.min(Math.max(i.proteinGrams, 0), 500)) }))
     .filter((i) => i.name && i.grams > 0)
     .slice(0, 20);
   const fraction = Number.isFinite(raw.fractionEaten) ? Math.min(Math.max(raw.fractionEaten, 0), 1) : 1;

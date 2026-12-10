@@ -15,17 +15,20 @@ import {
   Calendar,
   Check,
   CupSoda,
+  Drumstick,
   Dumbbell,
   Footprints,
   Loader2,
   Minus,
   Moon,
+  Pencil,
   Plus,
   Scale,
   Settings2,
   Target,
   Trash2,
   TrendingDown,
+  Undo2,
   Utensils,
   Waves,
   X,
@@ -33,6 +36,7 @@ import {
 import {
   SALTY_DAY_MEALS,
   SALT_CHECK_MIN_DAYS,
+  proteinProgress,
   saltEffect,
   weekSummary,
   weightProgress,
@@ -245,6 +249,181 @@ function WeightChart({ logs, goal }: { logs: BodyLog[]; goal: number | null }) {
           </LineChart>
         </ChartContainer>
       )}
+    </div>
+  );
+}
+
+const PROTEIN_QUICK_ADDS = [10, 20, 25, 30, 40];
+
+/**
+ * Running protein total for one day. Every tap saves straight away and only
+ * changes that day's protein, so it never disturbs unsaved typing in the log form.
+ */
+function ProteinCard({ date, todayStr, eaten, goal }: { date: string; todayStr: string; eaten: number | null; goal: number | null }) {
+  const utils = trpc.useUtils();
+  const [custom, setCustom] = useState("");
+  const [lastAdd, setLastAdd] = useState<{ date: string; grams: number } | null>(null);
+  const [panel, setPanel] = useState<"none" | "goal" | "total">("none");
+  const [panelText, setPanelText] = useState("");
+
+  const refresh = () => utils.body.getLogs.invalidate();
+  const addMutation = trpc.body.addProtein.useMutation({
+    onSuccess: (_r, vars) => {
+      setLastAdd(vars.grams > 0 ? { date: vars.date, grams: vars.grams } : null);
+      refresh();
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const totalMutation = trpc.body.setProtein.useMutation({
+    onSuccess: () => {
+      setLastAdd(null);
+      setPanel("none");
+      refresh();
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const goalMutation = trpc.body.setProteinGoal.useMutation({
+    onSuccess: () => {
+      setPanel("none");
+      refresh();
+      toast.success("Protein goal saved");
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const busy = addMutation.isPending || totalMutation.isPending;
+
+  const progress = proteinProgress(eaten, goal);
+  const undoable = lastAdd && lastAdd.date === date ? lastAdd.grams : null;
+
+  const add = (grams: number) => addMutation.mutate({ date, grams });
+  const addCustom = () => {
+    const n = parseOptional(custom);
+    if (n == null || !Number.isInteger(n) || n < 1 || n > 500) {
+      toast.error("Enter whole grams between 1 and 500.");
+      return;
+    }
+    add(n);
+    setCustom("");
+  };
+  const openPanel = (which: "goal" | "total") => {
+    setPanelText(which === "goal" ? (goal == null ? "" : String(goal)) : eaten == null ? "" : String(eaten));
+    setPanel((p) => (p === which ? "none" : which));
+  };
+  const submitPanel = () => {
+    const n = parseOptional(panelText);
+    if (n === undefined || (n != null && !Number.isInteger(n))) {
+      toast.error("Enter whole grams, or leave the box empty.");
+      return;
+    }
+    if (panel === "goal") {
+      if (n != null && (n < 10 || n > 500)) {
+        toast.error("A daily goal should be between 10 and 500 grams.");
+        return;
+      }
+      goalMutation.mutate({ proteinGoal: n });
+    } else {
+      if (n != null && (n < 0 || n > 1000)) {
+        toast.error("A day's total should be between 0 and 1,000 grams.");
+        return;
+      }
+      totalMutation.mutate({ date, protein: n });
+    }
+  };
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4 space-y-3">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Drumstick className="w-4 h-4 text-primary" />
+          <h3 className="font-display text-sm font-semibold text-foreground uppercase tracking-wide">
+            Protein{date === todayStr ? " Today" : ` · ${dayLabel(date)}`}
+          </h3>
+        </div>
+        <button type="button" onClick={() => openPanel("goal")}
+          className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition-colors">
+          <Settings2 className="w-3 h-3" />
+          {goal != null ? `Goal ${goal} g` : "Set a daily goal"}
+        </button>
+      </div>
+
+      <div className="flex items-baseline justify-between gap-3">
+        <div className="font-display font-bold text-foreground leading-none tabular-nums">
+          <span className="text-4xl" data-testid="protein-eaten">{progress.eaten}</span>
+          <span className="text-lg text-muted-foreground"> {goal != null ? `/ ${goal} g` : "g"}</span>
+        </div>
+        {progress.toGo != null && (
+          <span className={`text-sm font-display font-semibold ${progress.met ? "text-green-400" : "text-muted-foreground"}`}>
+            {progress.met ? "Goal met" : `${progress.toGo} g to go`}
+          </span>
+        )}
+      </div>
+
+      {progress.percent != null && (
+        <div className="h-2 rounded-full bg-border overflow-hidden">
+          <div className="h-full rounded-full transition-all duration-500"
+            style={{
+              width: `${progress.percent}%`,
+              background: progress.met ? "oklch(0.68 0.18 145)" : "linear-gradient(90deg, oklch(0.65 0.18 45), oklch(0.72 0.18 45))",
+            }} />
+        </div>
+      )}
+
+      {panel !== "none" && (
+        <form className="flex items-end gap-2 rounded-md border border-primary/40 p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submitPanel();
+          }}>
+          <div className="flex-1">
+            <label htmlFor="protein-panel-input" className="text-xs text-muted-foreground mb-1.5 block">
+              {panel === "goal" ? "Daily protein goal (grams)" : `Total for ${dayLabel(date)} (grams)`}
+            </label>
+            <Input id="protein-panel-input" type="number" inputMode="numeric" step="1" autoFocus
+              placeholder={panel === "goal" ? "e.g. 160" : "e.g. 120"}
+              value={panelText} onChange={(e) => setPanelText(e.target.value)} className="font-display text-lg h-10" />
+          </div>
+          <Button type="submit" disabled={goalMutation.isPending || totalMutation.isPending}
+            className="h-10 font-display font-semibold uppercase tracking-wide">Save</Button>
+          <button type="button" onClick={() => setPanel("none")} aria-label="Cancel"
+            className="h-10 px-1 text-muted-foreground hover:text-foreground"><X className="w-4 h-4" /></button>
+        </form>
+      )}
+
+      <div className="grid grid-cols-5 gap-2">
+        {PROTEIN_QUICK_ADDS.map((grams) => (
+          <button key={grams} type="button" disabled={busy} onClick={() => add(grams)}
+            aria-label={`Add ${grams} grams of protein`}
+            className="h-10 rounded-md border border-border bg-background font-display text-base font-semibold text-primary hover:border-primary/60 disabled:opacity-50 transition-colors tabular-nums">
+            +{grams}
+          </button>
+        ))}
+      </div>
+
+      <form className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          addCustom();
+        }}>
+        <label htmlFor="protein-custom" className="sr-only">Other amount in grams</label>
+        <Input id="protein-custom" type="number" inputMode="numeric" step="1" placeholder="Other amount (g)"
+          value={custom} onChange={(e) => setCustom(e.target.value)} className="h-10 flex-1" />
+        <Button type="submit" variant="outline" disabled={busy} className="h-10 font-display font-semibold uppercase tracking-wide">
+          {addMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : "Add"}
+        </Button>
+      </form>
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        {undoable != null && (
+          <button type="button" disabled={busy} onClick={() => add(-undoable)}
+            className="flex items-center gap-1 hover:text-foreground transition-colors">
+            <Undo2 className="w-3 h-3" /> Undo +{undoable}
+          </button>
+        )}
+        <button type="button" onClick={() => openPanel("total")} className="flex items-center gap-1 hover:text-foreground transition-colors">
+          <Pencil className="w-3 h-3" /> Edit total
+        </button>
+        <span>Read the grams off the label, or estimate: a palm of meat is about 25 g.</span>
+      </div>
     </div>
   );
 }
@@ -502,6 +681,8 @@ export default function BodyTracker({ todayStr }: { todayStr: string }) {
               </div>
             </div>
 
+            <ProteinCard date={date} todayStr={todayStr} eaten={saved?.protein ?? null} goal={data?.proteinGoal ?? null} />
+
             {/* Daily log form */}
             <form
               className="rounded-lg border border-border bg-card p-4 space-y-4"
@@ -588,6 +769,7 @@ export default function BodyTracker({ todayStr }: { todayStr: string }) {
                   { icon: <Moon className="w-3.5 h-3.5" />, label: "Avg sleep (h)", value: week.averageSleep == null ? "—" : lbs(week.averageSleep) },
                   { icon: <Utensils className="w-3.5 h-3.5" />, label: "Salty meals", value: String(week.saltyMeals) },
                   { icon: <CupSoda className="w-3.5 h-3.5" />, label: "Diet sodas", value: String(week.dietSodas) },
+                  { icon: <Drumstick className="w-3.5 h-3.5" />, label: "Avg protein (g)", value: week.averageProtein == null ? "—" : String(Math.round(week.averageProtein)) },
                 ].map((item) => (
                   <div key={item.label}>
                     <div className="font-display text-2xl font-bold text-foreground leading-none tabular-nums">{item.value}</div>
@@ -652,6 +834,9 @@ export default function BodyTracker({ todayStr }: { todayStr: string }) {
                         ))}
                         {swimDates.has(log.date) && <Chip tone="swim"><Waves className="w-3 h-3" /> Swim</Chip>}
                         {log.strength && <Chip tone="primary">Strength</Chip>}
+                        {log.protein != null && (
+                          <Chip tone={data?.proteinGoal != null && log.protein >= data.proteinGoal ? "good" : undefined}>{log.protein} g protein</Chip>
+                        )}
                         {log.steps != null && <Chip>{log.steps.toLocaleString()} steps</Chip>}
                         {log.sleepHours != null && <Chip>{lbs(log.sleepHours)} h sleep</Chip>}
                         {log.saltyMeals > 0 && <Chip tone={log.saltyMeals >= SALTY_DAY_MEALS ? "warn" : undefined}>Salty ×{log.saltyMeals}</Chip>}
@@ -670,11 +855,12 @@ export default function BodyTracker({ todayStr }: { todayStr: string }) {
   );
 }
 
-function Chip({ tone, children }: { tone?: "primary" | "swim" | "warn"; children: ReactNode }) {
+function Chip({ tone, children }: { tone?: "primary" | "swim" | "warn" | "good"; children: ReactNode }) {
   const tones = {
     primary: "border-primary/40 text-primary",
     swim: "border-cyan-500/40 text-cyan-400",
     warn: "border-yellow-500/40 bg-yellow-500/10 text-yellow-400",
+    good: "border-green-500/40 bg-green-500/10 text-green-400",
   } as const;
   return (
     <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] leading-4 ${tone ? tones[tone] : "border-border text-muted-foreground"}`}>

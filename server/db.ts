@@ -1,4 +1,4 @@
-import { and, desc, eq, gt } from "drizzle-orm";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
@@ -615,6 +615,59 @@ export async function upsertDailyLog(userId: number, data: DailyLogInput): Promi
     .returning();
   if (!result[0]) throw new Error("Failed to save daily log");
   return result[0];
+}
+
+/**
+ * Add (or, with a negative number, take away) grams of protein for one day.
+ * Done in a single statement so two quick taps can never lose an entry, and
+ * without touching the rest of that day's log. The total never goes below 0.
+ */
+export async function addDailyProtein(userId: number, date: string, grams: number): Promise<DailyLog> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const result = await db
+    .insert(dailyLogs)
+    .values({ userId, date, protein: Math.max(0, grams) })
+    .onConflictDoUpdate({
+      target: [dailyLogs.userId, dailyLogs.date],
+      set: {
+        protein: sql`GREATEST(0, COALESCE(${dailyLogs.protein}, 0) + ${grams})`,
+        updatedAt: new Date(),
+      },
+    })
+    .returning();
+  if (!result[0]) throw new Error("Failed to save protein");
+  return result[0];
+}
+
+/** Set one day's protein total outright (null clears it), leaving the rest of the day alone. */
+export async function setDailyProtein(userId: number, date: string, protein: number | null): Promise<DailyLog> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const result = await db
+    .insert(dailyLogs)
+    .values({ userId, date, protein })
+    .onConflictDoUpdate({
+      target: [dailyLogs.userId, dailyLogs.date],
+      set: { protein, updatedAt: new Date() },
+    })
+    .returning();
+  if (!result[0]) throw new Error("Failed to save protein");
+  return result[0];
+}
+
+export async function updateProteinGoal(userId: number, proteinGoal: number | null): Promise<UserProfile> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const result = await db
+    .insert(userProfiles)
+    .values({ userId, proteinGoal, updatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: userProfiles.userId,
+      set: { proteinGoal, updatedAt: new Date() },
+    })
+    .returning();
+  return result[0]!;
 }
 
 export async function deleteDailyLog(userId: number, date: string): Promise<void> {

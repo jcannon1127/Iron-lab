@@ -190,3 +190,6 @@
 - [x] Body tab shows a chip for every lift logged that day
 - [ ] Apply migration 0003_lifts to the production database before deploying
 - [ ] drizzle/migrations is missing the 0001 SQL file listed in the journal, so a fresh database cannot be built from migrations alone (use drizzle-kit push)
+- [x] Protein tracking on the Body tab: daily goal, quick-add buttons, running total, undo, edit total
+- [x] protein on daily_logs and proteinGoal on user_profiles; migration 0004_protein
+- [ ] Apply migration 0004_protein to the production database before deploying

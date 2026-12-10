@@ -33,6 +33,9 @@ import {
   upsertDailyLog,
   deleteDailyLog,
   updateBodyGoals,
+  addDailyProtein,
+  setDailyProtein,
+  updateProteinGoal,
   getLiftDays,
 } from "./db";
 import { LIFTS, defaultRepGoal, liftLabel } from "../shared/lifts";
@@ -450,6 +453,7 @@ export const appRouter = router({
         logs,
         startWeight: profile?.startWeight ?? null,
         goalWeight: profile?.goalWeight ?? null,
+        proteinGoal: profile?.proteinGoal ?? null,
       };
     }),
 
@@ -477,6 +481,36 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => {
         await deleteDailyLog(ctx.user.id, input.date);
         return { success: true } as const;
+      }),
+
+    /** Add grams of protein to a day's running total (negative takes some back off) */
+    addProtein: protectedProcedure
+      .input(z.object({
+        date: dateString,
+        grams: z.number().int().min(-500).max(500).refine((g) => g !== 0, "Enter an amount"),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const log = await addDailyProtein(ctx.user.id, input.date, input.grams);
+        return { date: log.date, protein: log.protein };
+      }),
+
+    /** Set a day's protein total outright; null clears it */
+    setProtein: protectedProcedure
+      .input(z.object({
+        date: dateString,
+        protein: z.number().int().min(0).max(1000).nullable(),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const log = await setDailyProtein(ctx.user.id, input.date, input.protein);
+        return { date: log.date, protein: log.protein };
+      }),
+
+    /** Set the daily protein target in grams; null removes it */
+    setProteinGoal: protectedProcedure
+      .input(z.object({ proteinGoal: z.number().int().min(10).max(500).nullable() }))
+      .mutation(async ({ ctx, input }) => {
+        const profile = await updateProteinGoal(ctx.user.id, input.proteinGoal);
+        return { proteinGoal: profile.proteinGoal };
       }),
 
     /** Set starting and goal body weight (lbs) */

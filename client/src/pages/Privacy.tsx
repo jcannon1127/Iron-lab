@@ -46,7 +46,7 @@ export default function Privacy() {
           <div className="space-y-2 text-sm text-muted-foreground leading-relaxed">
             <p><span className="text-foreground font-medium">Account information:</span> When you create an account, we collect your email address and a hashed password. If you sign in with Google or Apple, we receive your name, email address, and a unique identifier from those services.</p>
             <p><span className="text-foreground font-medium">Workout data:</span> We store the workout sessions, sets, weights, and rep counts you log in the app. This data is associated with your account.</p>
-            <p><span className="text-foreground font-medium">Body and habit data:</span> If you use the Body tab, we store what you enter there: body weight, steps, sleep hours, counts of salty meals and diet sodas, strength workouts, notes, and your starting and goal weight. This data is optional, is visible only to you, and never appears on the leaderboard.</p>
+            <p><span className="text-foreground font-medium">Body and habit data:</span> If you use the Body tab, we store what you enter there: body weight, steps, sleep hours, grams of protein, counts of salty meals and diet sodas, strength workouts, notes, your starting and goal weight, and your daily protein goal. This data is optional, is visible only to you, and never appears on the leaderboard.</p>
             <p><span className="text-foreground font-medium">Profile information:</span> You may optionally provide a display name for the leaderboard feature.</p>
           </div>
         </section>

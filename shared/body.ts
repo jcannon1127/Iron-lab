@@ -11,6 +11,8 @@ export type BodyLog = {
   saltyMeals: number;
   dietSodas: number;
   strength: boolean;
+  /** Grams of protein; null when nothing was logged that day. */
+  protein?: number | null;
   notes: string | null;
 };
 
@@ -93,6 +95,10 @@ export function weightProgress(
 export type WeekSummary = {
   averageSteps: number | null;
   averageSleep: number | null;
+  /** Mean grams of protein across the days that have a protein entry. */
+  averageProtein: number | null;
+  /** Days in the week with any protein logged. */
+  proteinDays: number;
   saltyMeals: number;
   dietSodas: number;
   /** Days with any training: a logged strength workout, a bench session or a swim. */
@@ -113,6 +119,8 @@ export function weekSummary(logs: BodyLog[], today: string, sessionDates: string
   return {
     averageSteps: mean(present(week.map((l) => l.steps))),
     averageSleep: mean(present(week.map((l) => l.sleepHours))),
+    averageProtein: mean(present(week.map((l) => l.protein ?? null))),
+    proteinDays: present(week.map((l) => l.protein ?? null)).length,
     saltyMeals: week.reduce((sum, l) => sum + l.saltyMeals, 0),
     dietSodas: week.reduce((sum, l) => sum + l.dietSodas, 0),
     trainingDays: training.size,
@@ -145,5 +153,27 @@ export function saltEffect(logs: BodyLog[]): SaltEffect {
     salty: { days: salty.length, averageChange: mean(salty) },
     other: { days: other.length, averageChange: mean(other) },
     ready: salty.length >= SALT_CHECK_MIN_DAYS && other.length >= SALT_CHECK_MIN_DAYS,
+  };
+}
+
+export type ProteinProgress = {
+  eaten: number;
+  goal: number | null;
+  /** Grams still to eat today (never negative); null without a goal. */
+  toGo: number | null;
+  /** 0 to 100; null without a goal. */
+  percent: number | null;
+  met: boolean;
+};
+
+export function proteinProgress(eaten: number | null | undefined, goal: number | null): ProteinProgress {
+  const grams = eaten ?? 0;
+  if (goal == null || goal <= 0) return { eaten: grams, goal: null, toGo: null, percent: null, met: false };
+  return {
+    eaten: grams,
+    goal,
+    toGo: Math.max(0, goal - grams),
+    percent: Math.max(0, Math.min(100, (grams / goal) * 100)),
+    met: grams >= goal,
   };
 }

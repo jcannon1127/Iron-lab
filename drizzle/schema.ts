@@ -130,6 +130,8 @@ export const userProfiles = pgTable("user_profiles", {
   // Body tracker additions (lbs)
   startWeight: real("startWeight"),
   goalWeight: real("goalWeight"),
+  // Daily protein target in grams
+  proteinGoal: integer("proteinGoal"),
 });
 
 export type UserProfile = typeof userProfiles.$inferSelect;
@@ -184,6 +186,8 @@ export const dailyLogs = pgTable(
     saltyMeals: integer("saltyMeals").notNull().default(0),
     dietSodas: integer("dietSodas").notNull().default(0),
     strength: boolean("strength").notNull().default(false),
+    // Grams of protein eaten that day; null until the first entry
+    protein: integer("protein"),
     notes: text("notes"),
     createdAt: timestamp("createdAt").defaultNow().notNull(),
     updatedAt: timestamp("updatedAt").defaultNow().notNull(),

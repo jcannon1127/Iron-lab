@@ -29,6 +29,13 @@
       "when": 1796842253817,
       "tag": "0003_lifts",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796907757346,
+      "tag": "0004_protein",
+      "breakpoints": true
     }
   ]
 }

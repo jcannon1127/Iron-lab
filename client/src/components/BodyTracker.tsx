@@ -681,7 +681,9 @@ export default function BodyTracker({ todayStr }: { todayStr: string }) {
               </div>
             </div>
 
-            <ProteinCard date={date} todayStr={todayStr} eaten={saved?.protein ?? null} goal={data?.proteinGoal ?? null} />
+            {/* Keyed by date: picking another day resets any half-typed amount or open editor,
+                so a value typed for one day can never be saved onto another. */}
+            <ProteinCard key={date} date={date} todayStr={todayStr} eaten={saved?.protein ?? null} goal={data?.proteinGoal ?? null} />
 
             {/* Daily log form */}
             <form

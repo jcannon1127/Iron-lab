@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { appRouter } from "./routers";
 import type { TrpcContext } from "./_core/context";
-import { LIFTS, computeRecords, defaultRepGoal, isLift } from "../shared/lifts";
+import { LIFTS, bodyweightLoadLabel, computeRecords, defaultRepGoal, isBodyweightLift, isLift } from "../shared/lifts";
 
 // Mock the db module so tests don't need a real database
 vi.mock("./db", () => ({
@@ -59,8 +59,11 @@ beforeEach(() => {
 });
 
 describe("lift list", () => {
-  it("has the five lifts, bench first, and never swimming", () => {
-    expect(LIFTS).toEqual(["bench_press", "strict_press", "squat", "hack_squat", "leg_press"]);
+  it("has the seven lifts, bench first, and never swimming", () => {
+    expect(LIFTS).toEqual(["bench_press", "strict_press", "squat", "hack_squat", "leg_press", "pull_up", "push_up"]);
+    expect(LIFTS.filter(isBodyweightLift)).toEqual(["pull_up", "push_up"]);
+    expect(defaultRepGoal("pull_up")).toBe(30);
+    expect(defaultRepGoal("push_up")).toBe(60);
     expect(isLift("swimming")).toBe(false);
     expect(isLift("squat")).toBe(true);
     expect(defaultRepGoal("bench_press")).toBe(100);
@@ -186,5 +189,72 @@ describe("computeRecords", () => {
   it("ignores swimming", () => {
     expect(records.every((r) => isLift(r.lift))).toBe(true);
     expect(records.some((r) => r.setId === 5)).toBe(false);
+  });
+});
+
+describe("bodyweight lifts", () => {
+  it("logs a plain bodyweight set with weight 0 and no volume", async () => {
+    await createCaller().workout.addSet({ weight: 0, reps: 6, date: "2026-12-10", lift: "pull_up" });
+    expect(db.createSession).toHaveBeenCalledWith(expect.objectContaining({ sport: "pull_up", goal: 30 }));
+    expect(db.addSet).toHaveBeenCalledWith(expect.objectContaining({ sport: "pull_up", weight: 0, reps: 6, volume: 0 }));
+  });
+
+  it("accepts added weight on a bodyweight lift", async () => {
+    await createCaller().workout.addSet({ weight: 25, reps: 4, date: "2026-12-10", lift: "pull_up" });
+    expect(db.addSet).toHaveBeenCalledWith(expect.objectContaining({ weight: 25, reps: 4, volume: 100 }));
+  });
+
+  it("still refuses weight 0 on a barbell or machine lift, on add, edit and record check", async () => {
+    const caller = createCaller();
+    await expect(caller.workout.addSet({ weight: 0, reps: 8, lift: "squat" })).rejects.toThrow("Enter a weight above 0.");
+    await expect(caller.workout.addSet({ weight: 0, reps: 8 })).rejects.toThrow("Enter a weight above 0.");
+    await expect(caller.workout.editSet({ setId: 31, weight: 0, reps: 8, lift: "bench_press" })).rejects.toThrow();
+    await expect(caller.workout.checkPRs({ setId: 31, weight: 0, reps: 8, sessionVolume: 0, sessionDate: "2026-12-10", lift: "leg_press" })).rejects.toThrow();
+    await expect(caller.workout.addSet({ weight: -5, reps: 8, lift: "pull_up" })).rejects.toThrow();
+    expect(db.addSet).not.toHaveBeenCalled();
+    expect(db.editSet).not.toHaveBeenCalled();
+    expect(db.checkAndUpdatePR).not.toHaveBeenCalled();
+  });
+
+  it("records best set and best session in reps, and skips max weight at bodyweight", async () => {
+    const result = await createCaller().workout.checkPRs({
+      setId: 31, weight: 0, reps: 6, sessionVolume: 0, sessionReps: 30, sessionDate: "2026-12-10", lift: "pull_up",
+    });
+    expect(result.newPRs).toEqual(["Pull-Ups: New best session: 30 reps!", "Pull-Ups: New best set: 6 reps!"]);
+    const types = vi.mocked(db.checkAndUpdatePR).mock.calls.map((c) => [c[1], c[2], c[5]]);
+    expect(types).toEqual([["bestSession", 30, undefined], ["bestRepsAtWeight", 6, 0]]);
+  });
+
+  it("records max added weight and a separate best set at that weight", async () => {
+    const result = await createCaller().workout.checkPRs({
+      setId: 31, weight: 25, reps: 4, sessionVolume: 100, sessionReps: 10, sessionDate: "2026-12-10", lift: "pull_up",
+    });
+    expect(result.newPRs).toEqual([
+      "Pull-Ups: New max added weight: 25 lbs!",
+      "Pull-Ups: New best session: 10 reps!",
+      "Pull-Ups: New best set with +25 lbs: 4 reps!",
+    ]);
+  });
+
+  it("rebuilds bodyweight records from sets: reps for the session, no max weight at 0", () => {
+    const records = computeRecords([
+      { date: "2026-12-10", sport: "pull_up", totalVolume: 0, totalReps: 30, sets: [{ id: 1, weight: 0, reps: 6 }, { id: 2, weight: 0, reps: 6 }] },
+      { date: "2026-12-12", sport: "pull_up", totalVolume: 100, totalReps: 24, sets: [{ id: 3, weight: 0, reps: 8 }, { id: 4, weight: 25, reps: 4 }] },
+      { date: "2026-12-10", sport: "push_up", totalVolume: 0, sets: [{ id: 5, weight: 0, reps: 12 }, { id: 6, weight: 0, reps: 12 }] },
+    ]);
+    const find = (lift: string, type: string, atWeight: number | null = null) =>
+      records.find((r) => r.lift === lift && r.recordType === type && r.atWeight === atWeight);
+    expect(find("pull_up", "bestSession")).toMatchObject({ value: 30, setOnDate: "2026-12-10" });
+    expect(find("pull_up", "bestRepsAtWeight", 0)).toMatchObject({ value: 8, setId: 3 });
+    expect(find("pull_up", "bestRepsAtWeight", 25)).toMatchObject({ value: 4 });
+    expect(find("pull_up", "maxWeight")).toMatchObject({ value: 25, setId: 4 });
+    // push-ups: session reps fall back to the sum of sets when the session has no total
+    expect(find("push_up", "bestSession")).toMatchObject({ value: 24 });
+    expect(find("push_up", "maxWeight")).toBeUndefined();
+  });
+
+  it("labels the load", () => {
+    expect(bodyweightLoadLabel(0)).toBe("BW");
+    expect(bodyweightLoadLabel(25)).toBe("BW +25");
   });
 });

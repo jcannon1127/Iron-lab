@@ -1,6 +1,6 @@
 # Iron Lab
 
-A focused training log for **barbell lifts** (bench press, strict press, squat, hack squat, leg press) and **lap swimming**, with a private daily log for body weight and habits.
+A focused training log for **lifts** (bench press, strict press, squat, hack squat, leg press, pull-ups, push-ups) and **lap swimming**, with a private daily log for body weight and habits.
 Live at [ironlab.thisisus.ai](https://ironlab.thisisus.ai); iPhone build in preparation for the App Store.
 
 I built it for my own training by directing AI agents, then kept going until it was a real,
@@ -10,6 +10,7 @@ multi-user product: accounts, a leaderboard, Apple Health, and an iOS app.
 
 **Lifts**
 - One tab with a lift picker: Bench, Strict Press, Squat, Hack Squat, Leg Press. Each lift keeps its own sessions, rep goal, templates, volume chart and personal records
+- Pull-Ups and Push-Ups are bodyweight lifts: counted in reps, with optional added weight. They show best set and reps per session where weighted lifts show volume
 - Log sets (weight × reps) live with a rest timer, or enter a finished workout afterwards
 - Session volume, a configurable rep goal (default 100) and a progress bar
 - Personal records detected automatically: max weight, best volume, best reps at a weight

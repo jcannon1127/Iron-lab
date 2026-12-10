@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { clearSessionCookie } from "./auth";
 import { TRPCError } from "@trpc/server";
-import { EstimateError, MEAL_TEXT_MAX, estimateProtein, isEstimateConfigured } from "./proteinEstimate";
+import { EstimateError, MEAL_PHOTO_MAX_CHARS, MEAL_PHOTO_TYPES, MEAL_TEXT_MAX, estimateProtein, isEstimateConfigured } from "./proteinEstimate";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import {
@@ -498,14 +498,20 @@ export const appRouter = router({
       }),
 
     /**
-     * Estimate the protein in a meal described in plain words. Saves nothing:
+     * Estimate the protein in a meal from a description, a photo, or both. Saves nothing:
      * the client shows the result and the user adds it with addProtein.
      */
     estimateProtein: protectedProcedure
-      .input(z.object({ text: z.string().trim().min(3, "Describe what you ate").max(MEAL_TEXT_MAX) }))
+      .input(z.object({
+        text: z.string().trim().max(MEAL_TEXT_MAX).default(""),
+        photo: z.object({
+          mediaType: z.enum(MEAL_PHOTO_TYPES),
+          data: z.string().min(100).max(MEAL_PHOTO_MAX_CHARS, "That photo is too large").regex(/^[A-Za-z0-9+/]+={0,2}$/, "That photo could not be read"),
+        }).optional(),
+      }).refine((v) => v.photo != null || v.text.length >= 3, "Describe what you ate, or add a photo"))
       .mutation(async ({ ctx, input }) => {
         try {
-          return await estimateProtein(ctx.user.id, input.text);
+          return await estimateProtein(ctx.user.id, input.text, input.photo);
         } catch (err) {
           if (err instanceof EstimateError) {
             const code = err.code === "limit" ? "TOO_MANY_REQUESTS"

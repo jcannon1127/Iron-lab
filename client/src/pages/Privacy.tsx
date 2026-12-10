@@ -47,7 +47,7 @@ export default function Privacy() {
             <p><span className="text-foreground font-medium">Account information:</span> When you create an account, we collect your email address and a hashed password. If you sign in with Google or Apple, we receive your name, email address, and a unique identifier from those services.</p>
             <p><span className="text-foreground font-medium">Workout data:</span> We store the workout sessions, sets, weights, and rep counts you log in the app. This data is associated with your account.</p>
             <p><span className="text-foreground font-medium">Body and habit data:</span> If you use the Body tab, we store what you enter there: body weight, steps, sleep hours, grams of protein, counts of salty meals and diet sodas, strength workouts, notes, your starting and goal weight, and your daily protein goal. This data is optional, is visible only to you, and never appears on the leaderboard.</p>
-            <p><span className="text-foreground font-medium">Meal descriptions:</span> If you use "Describe what you ate" to estimate protein, the text you type is sent to Anthropic's Claude AI service to work out the estimate. Only that text is sent: no name, email, weight or history goes with it. We do not store the text, and nothing is added to your log until you confirm the number.</p>
+            <p><span className="text-foreground font-medium">Meal descriptions and photos:</span> If you use "Describe what you ate" to estimate protein, the text you type and any photo you add are sent to Anthropic's Claude AI service to work out the estimate. Only that text and photo are sent: no name, email, weight or history goes with them. The photo is shrunk on your device first, and we do not store the text or the photo. Nothing is added to your log until you confirm the number.</p>
             <p><span className="text-foreground font-medium">Profile information:</span> You may optionally provide a display name for the leaderboard feature.</p>
           </div>
         </section>
@@ -75,7 +75,7 @@ export default function Privacy() {
         <section className="space-y-3">
           <h2 className="font-display text-lg font-semibold text-foreground uppercase tracking-wide">Data Sharing</h2>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            We do not sell, trade, or share your personal information with third parties, except as required by law. The one exception you control: meal descriptions you choose to submit for a protein estimate are processed by Anthropic, as described above. The optional leaderboard feature displays only your chosen display name and workout statistics — never your email address.
+            We do not sell, trade, or share your personal information with third parties, except as required by law. The one exception you control: meal descriptions and photos you choose to submit for a protein estimate are processed by Anthropic, as described above. The optional leaderboard feature displays only your chosen display name and workout statistics — never your email address.
           </p>
         </section>
 

@@ -13,6 +13,23 @@ vi.mock("./db", () => ({
     updatedAt: new Date(),
   })),
   deleteDailyLog: vi.fn().mockResolvedValue(undefined),
+  addDailyProtein: vi.fn().mockImplementation(async (userId: number, date: string, grams: number) => ({
+    id: 1,
+    userId,
+    date,
+    protein: Math.max(0, grams),
+  })),
+  setDailyProtein: vi.fn().mockImplementation(async (userId: number, date: string, protein: number | null) => ({
+    id: 1,
+    userId,
+    date,
+    protein,
+  })),
+  updateProteinGoal: vi.fn().mockImplementation(async (userId: number, proteinGoal: number | null) => ({
+    id: 1,
+    userId,
+    proteinGoal,
+  })),
   updateBodyGoals: vi.fn().mockImplementation(async (userId: number, startWeight: number | null, goalWeight: number | null) => ({
     id: 1,
     userId,
@@ -67,16 +84,17 @@ describe("body.getLogs", () => {
   it("returns logs with null goals when the user has no profile", async () => {
     const caller = appRouter.createCaller(createContext(authedUser()));
     const result = await caller.body.getLogs();
-    expect(result).toEqual({ logs: [], startWeight: null, goalWeight: null });
+    expect(result).toEqual({ logs: [], startWeight: null, goalWeight: null, proteinGoal: null });
     expect(db.getDailyLogs).toHaveBeenCalledWith(7);
   });
 
   it("returns the saved goals from the profile", async () => {
-    vi.mocked(db.getUserProfile).mockResolvedValueOnce({ startWeight: 222, goalWeight: 200 } as never);
+    vi.mocked(db.getUserProfile).mockResolvedValueOnce({ startWeight: 222, goalWeight: 200, proteinGoal: 200 } as never);
     const caller = appRouter.createCaller(createContext(authedUser()));
     const result = await caller.body.getLogs();
     expect(result.startWeight).toBe(222);
     expect(result.goalWeight).toBe(200);
+    expect(result.proteinGoal).toBe(200);
   });
 
   it("rejects signed-out callers", async () => {
@@ -138,5 +156,60 @@ describe("body.setGoals", () => {
     const caller = appRouter.createCaller(createContext(authedUser()));
     await caller.body.setGoals({ startWeight: null, goalWeight: null });
     expect(db.updateBodyGoals).toHaveBeenCalledWith(7, null, null);
+  });
+});
+
+describe("body protein", () => {
+  it("adds grams to the signed-in user's day", async () => {
+    const caller = appRouter.createCaller(createContext(authedUser(42)));
+    const result = await caller.body.addProtein({ date: "2026-12-10", grams: 30 });
+    expect(result).toEqual({ date: "2026-12-10", protein: 30 });
+    expect(db.addDailyProtein).toHaveBeenCalledWith(42, "2026-12-10", 30);
+  });
+
+  it("accepts a negative amount to take an entry back off", async () => {
+    const caller = appRouter.createCaller(createContext(authedUser()));
+    await caller.body.addProtein({ date: "2026-12-10", grams: -30 });
+    expect(db.addDailyProtein).toHaveBeenCalledWith(7, "2026-12-10", -30);
+  });
+
+  it("rejects zero, fractions, huge amounts and bad dates", async () => {
+    const caller = appRouter.createCaller(createContext(authedUser()));
+    await expect(caller.body.addProtein({ date: "2026-12-10", grams: 0 })).rejects.toThrow();
+    await expect(caller.body.addProtein({ date: "2026-12-10", grams: 12.5 })).rejects.toThrow();
+    await expect(caller.body.addProtein({ date: "2026-12-10", grams: 501 })).rejects.toThrow();
+    await expect(caller.body.addProtein({ date: "2026-13-01", grams: 20 })).rejects.toThrow();
+    expect(db.addDailyProtein).not.toHaveBeenCalled();
+  });
+
+  it("sets or clears a day's total", async () => {
+    const caller = appRouter.createCaller(createContext(authedUser()));
+    await caller.body.setProtein({ date: "2026-12-10", protein: 185 });
+    await caller.body.setProtein({ date: "2026-12-10", protein: null });
+    expect(db.setDailyProtein).toHaveBeenNthCalledWith(1, 7, "2026-12-10", 185);
+    expect(db.setDailyProtein).toHaveBeenNthCalledWith(2, 7, "2026-12-10", null);
+    await expect(caller.body.setProtein({ date: "2026-12-10", protein: -5 })).rejects.toThrow();
+  });
+
+  it("saves and clears the daily goal, within sane limits", async () => {
+    const caller = appRouter.createCaller(createContext(authedUser()));
+    expect(await caller.body.setProteinGoal({ proteinGoal: 160 })).toEqual({ proteinGoal: 160 });
+    expect(await caller.body.setProteinGoal({ proteinGoal: null })).toEqual({ proteinGoal: null });
+    await expect(caller.body.setProteinGoal({ proteinGoal: 5 })).rejects.toThrow();
+    await expect(caller.body.setProteinGoal({ proteinGoal: 900 })).rejects.toThrow();
+  });
+
+  it("saving the daily log form never sends protein, so the running total is untouched", async () => {
+    const caller = appRouter.createCaller(createContext(authedUser()));
+    await caller.body.saveLog(fullDay);
+    const saved = vi.mocked(db.upsertDailyLog).mock.calls[0][1] as Record<string, unknown>;
+    expect("protein" in saved).toBe(false);
+  });
+
+  it("rejects signed-out callers", async () => {
+    const caller = appRouter.createCaller(createContext(null));
+    await expect(caller.body.addProtein({ date: "2026-12-10", grams: 20 })).rejects.toThrow();
+    await expect(caller.body.setProteinGoal({ proteinGoal: 160 })).rejects.toThrow();
+    expect(db.addDailyProtein).not.toHaveBeenCalled();
   });
 });

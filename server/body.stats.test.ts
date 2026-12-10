@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, diffDays, saltEffect, weekSummary, weightProgress, type BodyLog } from "../shared/body";
+import { addDays, diffDays, proteinProgress, saltEffect, weekSummary, weightProgress, type BodyLog } from "../shared/body";
 
 function day(date: string, fields: Partial<BodyLog> = {}): BodyLog {
   return {
@@ -104,6 +104,8 @@ describe("weekSummary", () => {
     expect(weekSummary([], "2026-12-09")).toEqual({
       averageSteps: null,
       averageSleep: null,
+      averageProtein: null,
+      proteinDays: 0,
       saltyMeals: 0,
       dietSodas: 0,
       trainingDays: 0,
@@ -140,5 +142,30 @@ describe("saltEffect", () => {
     expect(s.other.days).toBe(0);
     expect(s.ready).toBe(false);
     expect(s.salty.averageChange).toBeNull();
+  });
+});
+
+describe("protein", () => {
+  it("averages protein over only the days that have an entry", () => {
+    const logs = [
+      day("2026-12-09", { protein: 190 }),
+      day("2026-12-08", { protein: 150 }),
+      day("2026-12-07"), // nothing logged: not counted as a zero
+      day("2026-12-01", { protein: 40 }), // outside the week
+    ];
+    const w = weekSummary(logs, "2026-12-09");
+    expect(w.averageProtein).toBeCloseTo(170);
+    expect(w.proteinDays).toBe(2);
+  });
+
+  it("tracks progress toward the daily goal", () => {
+    expect(proteinProgress(85, 200)).toEqual({ eaten: 85, goal: 200, toGo: 115, percent: 42.5, met: false });
+    expect(proteinProgress(160, 160)).toMatchObject({ toGo: 0, percent: 100, met: true });
+    expect(proteinProgress(230, 200)).toMatchObject({ toGo: 0, percent: 100, met: true });
+    expect(proteinProgress(null, 200)).toMatchObject({ eaten: 0, toGo: 200, percent: 0, met: false });
+  });
+
+  it("shows the total with no goal set", () => {
+    expect(proteinProgress(85, null)).toEqual({ eaten: 85, goal: null, toGo: null, percent: null, met: false });
   });
 });

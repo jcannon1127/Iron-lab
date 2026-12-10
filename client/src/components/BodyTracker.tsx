@@ -4,11 +4,12 @@
  * with progress toward a goal weight and a check on how salty days move the scale.
  */
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
+import { shrinkPhoto, type ShrunkPhoto } from "@/lib/shrinkPhoto";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
 import {
@@ -30,6 +31,7 @@ import {
   TrendingDown,
   Undo2,
   Sparkles,
+  Camera,
   Utensils,
   Waves,
   X,
@@ -295,6 +297,17 @@ function ProteinCard({ date, todayStr, eaten, goal, estimateAvailable }: { date:
 
   // Describe-a-meal estimate. Nothing is saved until the user taps Add.
   const [meal, setMeal] = useState("");
+  const [photo, setPhoto] = useState<ShrunkPhoto | null>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const pickPhoto = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      setPhoto(await shrinkPhoto(file));
+      setEstimate(null);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "That photo could not be opened.");
+    }
+  };
   const [estimate, setEstimate] = useState<{ items: { name: string; grams: number }[]; fractionEaten: number; note: string } | null>(null);
   const [estimateGrams, setEstimateGrams] = useState("");
   const estimateMutation = trpc.body.estimateProtein.useMutation({
@@ -306,12 +319,12 @@ function ProteinCard({ date, todayStr, eaten, goal, estimateAvailable }: { date:
   });
   const askEstimate = () => {
     const text = meal.trim();
-    if (text.length < 3) {
-      toast.error("Describe what you ate first.");
+    if (!photo && text.length < 3) {
+      toast.error("Describe what you ate, or add a photo.");
       return;
     }
     setEstimate(null);
-    estimateMutation.mutate({ text });
+    estimateMutation.mutate({ text, photo: photo ? { mediaType: photo.mediaType, data: photo.data } : undefined });
   };
   const addEstimate = () => {
     const n = parseOptional(estimateGrams);
@@ -323,6 +336,7 @@ function ProteinCard({ date, todayStr, eaten, goal, estimateAvailable }: { date:
       onSuccess: () => {
         setEstimate(null);
         setMeal("");
+        setPhoto(null);
       },
     });
   };
@@ -455,16 +469,34 @@ function ProteinCard({ date, todayStr, eaten, goal, estimateAvailable }: { date:
               askEstimate();
             }}>
             <label htmlFor="protein-meal" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Sparkles className="w-3 h-3 text-primary" /> Or describe what you ate
+              <Sparkles className="w-3 h-3 text-primary" /> Or describe what you ate, or snap it
             </label>
             <textarea id="protein-meal" rows={3} maxLength={600} value={meal}
               onChange={(e) => setMeal(e.target.value)}
-              placeholder="e.g. 3 eggs scrambled with a cup of egg whites, ate half"
+              placeholder={photo ? "Anything the photo doesn't show? e.g. ate half" : "e.g. 3 eggs scrambled with a cup of egg whites, ate half"}
               className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-none" />
-            <Button type="submit" variant="outline" disabled={estimateMutation.isPending}
-              className="h-10 w-full font-display font-semibold uppercase tracking-wide">
-              {estimateMutation.isPending ? <><Loader2 className="w-4 h-4 animate-spin mr-2" /> Estimating</> : "Estimate protein"}
-            </Button>
+            {photo && (
+              <div className="flex items-center gap-3 rounded-md border border-border p-2">
+                <img src={photo.previewUrl} alt="Your meal photo" className="h-14 w-14 rounded object-cover" />
+                <span className="flex-1 text-xs text-muted-foreground">Photo added. It is used for this estimate only and not saved.</span>
+                <button type="button" onClick={() => setPhoto(null)} aria-label="Remove photo"
+                  className="h-10 px-1 text-muted-foreground hover:text-foreground"><X className="w-4 h-4" /></button>
+              </div>
+            )}
+            <input ref={photoInput} type="file" accept="image/*" className="hidden" data-testid="protein-photo-input"
+              onChange={(e) => {
+                void pickPhoto(e.target.files?.[0]);
+                e.target.value = "";
+              }} />
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={() => photoInput.current?.click()}
+                aria-label={photo ? "Change photo" : "Add a photo of your meal or its label"}
+                className="h-10 px-3"><Camera className="w-4 h-4" /></Button>
+              <Button type="submit" variant="outline" disabled={estimateMutation.isPending}
+                className="h-10 flex-1 font-display font-semibold uppercase tracking-wide">
+                {estimateMutation.isPending ? <><Loader2 className="w-4 h-4 animate-spin mr-2" /> Estimating</> : "Estimate protein"}
+              </Button>
+            </div>
           </form>
 
           {estimate && (

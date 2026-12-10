@@ -143,6 +143,34 @@ describe("body.estimateProtein", () => {
     expect(JSON.stringify(request)).not.toContain("Test Lifter");
   });
 
+  it("sends a photo as an image block, with the words alongside", async () => {
+    parse.mockResolvedValue(answer(scramble));
+    const caller = appRouter.createCaller(createContext(authedUser()));
+    const data = "A".repeat(400);
+    await caller.body.estimateProtein({ text: "ate half", photo: { mediaType: "image/jpeg", data } });
+    expect(parse.mock.calls[0][0].messages[0].content).toEqual([
+      { type: "image", source: { type: "base64", media_type: "image/jpeg", data } },
+      { type: "text", text: "ate half" },
+    ]);
+  });
+
+  it("accepts a photo with no words", async () => {
+    parse.mockResolvedValue(answer(scramble));
+    const caller = appRouter.createCaller(createContext(authedUser()));
+    const r = await caller.body.estimateProtein({ photo: { mediaType: "image/png", data: "B".repeat(400) } });
+    expect(r.total).toBe(33);
+    expect(parse.mock.calls[0][0].messages[0].content[1].text).toMatch(/photo/);
+  });
+
+  it("rejects photos that are too large, the wrong type or not base64", async () => {
+    const caller = appRouter.createCaller(createContext(authedUser()));
+    await expect(caller.body.estimateProtein({ photo: { mediaType: "image/jpeg", data: "A".repeat(2_000_001) } })).rejects.toThrow();
+    await expect(caller.body.estimateProtein({ photo: { mediaType: "image/gif" as never, data: "A".repeat(400) } })).rejects.toThrow();
+    await expect(caller.body.estimateProtein({ photo: { mediaType: "image/jpeg", data: "<script>".repeat(50) } })).rejects.toThrow();
+    await expect(caller.body.estimateProtein({ text: "" })).rejects.toThrow();
+    expect(parse).not.toHaveBeenCalled();
+  });
+
   it("rejects text that is too short or too long before calling out", async () => {
     const caller = appRouter.createCaller(createContext(authedUser()));
     await expect(caller.body.estimateProtein({ text: " a " })).rejects.toThrow();

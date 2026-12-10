@@ -22,7 +22,7 @@ multi-user product: accounts, a leaderboard, Apple Health, and an iOS app.
 **Body**
 - Daily log: morning weight, steps, sleep, salty or restaurant meals, diet sodas, other strength work, notes
 - Protein: a daily goal, quick-add buttons and a running total for the day
-- Optional AI protein estimate: describe a meal in plain words, review the itemized estimate, then add it (needs `ANTHROPIC_API_KEY`; hidden without it)
+- Optional AI protein estimate: describe a meal in plain words or add a photo of the plate or label, review the itemized estimate, then add it (needs `ANTHROPIC_API_KEY`; hidden without it)
 - Progress toward a goal weight, weight chart, 7-day summary
 - Salt check: how the scale moves the morning after salty days versus other days
 - Lift and swim sessions show up on each day automatically; body data is private and never on the leaderboard

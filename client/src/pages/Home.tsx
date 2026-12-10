@@ -46,7 +46,7 @@ import {
 } from "lucide-react";
 import { HealthKitBanner, HealthKitSaveButton } from "@/components/HealthKitSync";
 import BodyTracker from "@/components/BodyTracker";
-import { LIFTS, LIFT_INFO, isLift, type Lift } from "@shared/lifts";
+import { LIFTS, LIFT_INFO, bodyweightLoadLabel, isBodyweightLift, isLift, type Lift } from "@shared/lifts";
 
 // ─── Animated Number ──────────────────────────────────────────────────────────
 function AnimatedNumber({ value, className }: { value: number; className?: string }) {
@@ -136,6 +136,7 @@ function SetCard({
   onEdit,
   isNew,
   prLabels = [],
+  bodyweight = false,
 }: {
   id: number;
   weight: number;
@@ -146,6 +147,8 @@ function SetCard({
   onEdit: (weight: number, reps: number) => void;
   isNew: boolean;
   prLabels?: string[];
+  /** Bodyweight lift: weight is optional added weight and volume is not shown. */
+  bodyweight?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [editWeight, setEditWeight] = useState(String(weight));
@@ -160,10 +163,11 @@ function SetCard({
   };
 
   const commitEdit = () => {
-    const w = parseFloat(editWeight);
+    const w = bodyweight && editWeight.trim() === "" ? 0 : parseFloat(editWeight);
     const r = parseInt(editReps, 10);
-    if (!w || w <= 0 || isNaN(w) || !r || r <= 0 || isNaN(r)) {
-      toast.error("Enter valid weight and reps");
+    const weightOk = !isNaN(w) && (bodyweight ? w >= 0 : w > 0);
+    if (!weightOk || !r || r <= 0 || isNaN(r)) {
+      toast.error(bodyweight ? "Enter valid reps (added weight can be 0)" : "Enter valid weight and reps");
       return;
     }
     onEdit(w, r);
@@ -187,7 +191,7 @@ function SetCard({
         </div>
         <div className="flex-1 flex gap-2 items-center">
           <div className="flex-1">
-            <label className="text-xs text-muted-foreground block mb-1">Weight</label>
+            <label className="text-xs text-muted-foreground block mb-1">{bodyweight ? "Added lbs" : "Weight"}</label>
             <Input
               ref={weightInputRef}
               type="number"
@@ -195,7 +199,7 @@ function SetCard({
               onChange={(e) => setEditWeight(e.target.value)}
               onKeyDown={handleKeyDown}
               className="h-9 text-sm font-display bg-input border-border"
-              min="1"
+              min={bodyweight ? "0" : "1"}
               step="5"
             />
           </div>
@@ -210,7 +214,7 @@ function SetCard({
               min="1"
             />
           </div>
-          {editWeight && editReps && (
+          {!bodyweight && editWeight && editReps && (
             <div className="text-right flex-shrink-0">
               <div className="text-xs text-muted-foreground mb-1">Vol</div>
               <div className="font-display text-sm font-bold text-primary">
@@ -249,11 +253,23 @@ function SetCard({
         <span className="font-display text-sm font-semibold text-primary">{index + 1}</span>
       </div>
       <div className="flex-1 min-w-0">
-        <div className="flex items-baseline gap-1">
-          <span className="font-display text-2xl font-bold text-foreground">{weight}</span>
-          <span className="text-xs text-muted-foreground font-medium">lbs</span>
-        </div>
-        <div className="text-xs text-muted-foreground">weight</div>
+        {bodyweight ? (
+          <>
+            <div className="flex items-baseline gap-1">
+              <span className="font-display text-2xl font-bold text-foreground">{weight > 0 ? `+${weight}` : "BW"}</span>
+              {weight > 0 && <span className="text-xs text-muted-foreground font-medium">lbs</span>}
+            </div>
+            <div className="text-xs text-muted-foreground">{weight > 0 ? "added weight" : "bodyweight"}</div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-baseline gap-1">
+              <span className="font-display text-2xl font-bold text-foreground">{weight}</span>
+              <span className="text-xs text-muted-foreground font-medium">lbs</span>
+            </div>
+            <div className="text-xs text-muted-foreground">weight</div>
+          </>
+        )}
       </div>
       <div className="flex-1 min-w-0 text-center">
         <div className="flex items-baseline gap-1 justify-center">
@@ -263,11 +279,15 @@ function SetCard({
         <div className="text-xs text-muted-foreground">reps</div>
       </div>
       <div className="flex-1 min-w-0 text-right">
-        <div className="flex items-baseline gap-1 justify-end">
-          <span className="font-display text-2xl font-bold text-primary">{volume.toLocaleString()}</span>
-          <span className="text-xs text-muted-foreground font-medium">lbs</span>
-        </div>
-        <div className="text-xs text-muted-foreground">volume</div>
+        {!bodyweight && (
+          <>
+            <div className="flex items-baseline gap-1 justify-end">
+              <span className="font-display text-2xl font-bold text-primary">{volume.toLocaleString()}</span>
+              <span className="text-xs text-muted-foreground font-medium">lbs</span>
+            </div>
+            <div className="text-xs text-muted-foreground">volume</div>
+          </>
+        )}
         {prLabels.length > 0 && (
           <div className="flex flex-wrap gap-1 justify-end mt-1">
             {prLabels.map((label) => (
@@ -300,11 +320,13 @@ function SetCard({
 
 // ─── Session History Card ─────────────────────────────────────────────────────
 function SessionHistoryCard({
-  label, totalReps, totalVolume, goal, completed, sets, isActive, compareReps, compareVolume,
+  label, totalReps, totalVolume, goal, completed, sets, isActive, compareReps, compareVolume, bodyweight = false,
 }: {
   label: string; totalReps: number; totalVolume: number; goal: number; completed: boolean;
   sets: { weight: number; reps: number; volume: number }[];
   isActive: boolean; compareReps: number | null; compareVolume: number | null;
+  /** Bodyweight lift: show the best set where weighted lifts show volume. */
+  bodyweight?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const volumeDiff = compareVolume !== null ? totalVolume - compareVolume : null;
@@ -332,6 +354,13 @@ function SessionHistoryCard({
                 </div>
               )}
             </div>
+            {bodyweight ? (
+              <div className="text-right">
+                <div className="font-display text-lg font-bold text-primary leading-none">
+                  {sets.length > 0 ? Math.max(...sets.map((s) => s.reps)) : 0}<span className="text-xs font-normal text-muted-foreground ml-1">best set</span>
+                </div>
+              </div>
+            ) : (
             <div className="text-right">
               <div className="font-display text-lg font-bold text-primary leading-none">
                 {totalVolume.toLocaleString()}<span className="text-xs font-normal text-muted-foreground ml-1">lbs</span>
@@ -342,6 +371,7 @@ function SessionHistoryCard({
                 </div>
               )}
             </div>
+            )}
             <div className="flex flex-col items-end gap-1">
               {completed ? <Trophy className="w-4 h-4 text-yellow-400" /> : (
                 <span className="text-xs text-muted-foreground">{Math.round((totalReps / goal) * 100)}%</span>
@@ -365,12 +395,12 @@ function SessionHistoryCard({
             <div key={i} className="flex items-center justify-between text-sm py-1">
               <span className="text-muted-foreground font-medium">Set {i + 1}</span>
               <span className="text-foreground">
-                <span className="font-display font-semibold">{s.weight}</span>
-                <span className="text-muted-foreground text-xs"> lbs × </span>
+                <span className="font-display font-semibold">{bodyweight ? bodyweightLoadLabel(s.weight) : s.weight}</span>
+                <span className="text-muted-foreground text-xs">{bodyweight ? " × " : " lbs × "}</span>
                 <span className="font-display font-semibold">{s.reps}</span>
                 <span className="text-muted-foreground text-xs"> reps</span>
               </span>
-              <span className="font-display font-semibold text-primary text-sm">{s.volume.toLocaleString()} lbs</span>
+              {!bodyweight && <span className="font-display font-semibold text-primary text-sm">{s.volume.toLocaleString()} lbs</span>}
             </div>
           ))}
         </div>
@@ -415,18 +445,23 @@ function LoginScreen() {
 
 // ─── Share Modal ──────────────────────────────────────────────────────────────
 function ShareModal({
-  label, totalReps, totalVolume, goal, completed, sets, onClose,
+  label, totalReps, totalVolume, goal, completed, sets, onClose, bodyweight = false,
 }: {
   label: string; totalReps: number; totalVolume: number; goal: number; completed: boolean;
   sets: { weight: number; reps: number; volume: number }[];
   onClose: () => void;
+  bodyweight?: boolean;
 }) {
   const text = [
     `🏋️ Iron Lab — ${label}`,
     ``,
-    `${completed ? "🏆 Goal achieved! " : ""}${totalReps} reps · ${totalVolume.toLocaleString()} lbs total volume`,
+    bodyweight
+      ? `${completed ? "🏆 Goal achieved! " : ""}${totalReps} reps in ${sets.length} sets`
+      : `${completed ? "🏆 Goal achieved! " : ""}${totalReps} reps · ${totalVolume.toLocaleString()} lbs total volume`,
     ``,
-    ...sets.map((s, i) => `Set ${i + 1}: ${s.weight} lbs × ${s.reps} reps = ${s.volume.toLocaleString()} lbs`),
+    ...sets.map((s, i) => bodyweight
+      ? `Set ${i + 1}: ${bodyweightLoadLabel(s.weight)} × ${s.reps} reps`
+      : `Set ${i + 1}: ${s.weight} lbs × ${s.reps} reps = ${s.volume.toLocaleString()} lbs`),
     ``,
     `Tracked with Iron Lab`,
   ].join("\n");
@@ -519,14 +554,15 @@ const chartConfig = {
   volume: { label: "Volume (lbs)", color: "var(--primary)" },
 };
 
-function WeeklyChart({ sessions }: { sessions: { label: string; totalVolume: number; completed: boolean }[] }) {
+function WeeklyChart({ sessions, bodyweight = false }: { sessions: { label: string; totalVolume: number; totalReps: number; completed: boolean }[]; bodyweight?: boolean }) {
+  // Bodyweight lifts chart reps per session; weighted lifts chart volume.
   const data = useMemo(() => {
     return [...sessions].slice(0, 7).reverse().map((s) => ({
       label: s.label.replace(/^\w+,\s*/, ""), // strip weekday, keep "Jul 12"
-      volume: s.totalVolume,
+      volume: bodyweight ? s.totalReps : s.totalVolume,
       completed: s.completed,
     }));
-  }, [sessions]);
+  }, [sessions, bodyweight]);
 
   if (data.length === 0) return null;
 
@@ -536,7 +572,7 @@ function WeeklyChart({ sessions }: { sessions: { label: string; totalVolume: num
     <div className="rounded-lg border border-border bg-card p-4">
       <div className="flex items-center gap-2 mb-3">
         <BarChart3 className="w-4 h-4 text-muted-foreground" />
-        <h3 className="font-display text-sm font-semibold text-foreground uppercase tracking-wide">Weekly Volume</h3>
+        <h3 className="font-display text-sm font-semibold text-foreground uppercase tracking-wide">{bodyweight ? "Reps Per Session" : "Weekly Volume"}</h3>
       </div>
       <ChartContainer config={chartConfig} className="h-36 w-full">
         <BarChart data={data} margin={{ top: 4, right: 4, left: -24, bottom: 0 }}>
@@ -544,7 +580,7 @@ function WeeklyChart({ sessions }: { sessions: { label: string; totalVolume: num
           <XAxis dataKey="label" tick={{ fontSize: 10, fill: "var(--muted-foreground)" }} axisLine={false} tickLine={false} />
           <YAxis tick={{ fontSize: 10, fill: "var(--muted-foreground)" }} axisLine={false} tickLine={false}
             tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)} />
-          <ChartTooltip content={<ChartTooltipContent formatter={(v) => [`${Number(v).toLocaleString()} lbs`, "Volume"]} />} />
+          <ChartTooltip content={<ChartTooltipContent formatter={(v) => bodyweight ? [`${Number(v).toLocaleString()} reps`, "Reps"] : [`${Number(v).toLocaleString()} lbs`, "Volume"]} />} />
           <Bar dataKey="volume" radius={[4, 4, 0, 0]}>
             {data.map((_entry, i) => (
               <Cell key={i} fill={data[i].volume === maxVol ? "var(--primary)" : "color-mix(in oklch, var(--primary) 35%, transparent)"} />
@@ -754,6 +790,7 @@ function Tracker() {
     try { window.localStorage.setItem(LIFT_STORAGE_KEY, lift); } catch { /* not saved; fine */ }
   }, []);
   const liftName = LIFT_INFO[currentLift].label;
+  const bodyweightLift = isBodyweightLift(currentLift);
 
   // ── Date state (must be before queries) ─────────────────────────────────────
   const todayStr = useMemo(() => {
@@ -915,13 +952,19 @@ function Tracker() {
     for (const pr of prs) {
       if (!pr.setId) continue;
       const labels = map.get(pr.setId) ?? [];
-      if (pr.recordType === "maxWeight") labels.push("Max Weight");
-      if (pr.recordType === "bestSession") labels.push("Best Volume");
-      if (pr.recordType === "bestRepsAtWeight") labels.push(`Best Reps @${pr.atWeight}lbs`);
+      if (bodyweightLift) {
+        if (pr.recordType === "maxWeight") labels.push("Max Added Weight");
+        if (pr.recordType === "bestSession") labels.push("Best Session");
+        if (pr.recordType === "bestRepsAtWeight") labels.push(pr.atWeight ? `Best Set +${pr.atWeight}lbs` : "Best Set");
+      } else {
+        if (pr.recordType === "maxWeight") labels.push("Max Weight");
+        if (pr.recordType === "bestSession") labels.push("Best Volume");
+        if (pr.recordType === "bestRepsAtWeight") labels.push(`Best Reps @${pr.atWeight}lbs`);
+      }
       map.set(pr.setId, labels);
     }
     return map;
-  }, [prs]);
+  }, [prs, bodyweightLift]);
 
   const addSetMutation = trpc.workout.addSet.useMutation({
     onSuccess: () => { utils.workout.getTodaySession.invalidate(); utils.workout.getSessions.invalidate(); },
@@ -968,6 +1011,8 @@ function Tracker() {
   const totalReps = todayData?.totalReps ?? 0;
   const totalVolume = todayData?.totalVolume ?? 0;
   const setCount = sets.length;
+  /** Most reps in a single set today: the headline number for bodyweight lifts. */
+  const bestSetReps = sets.reduce((best, set) => Math.max(best, set.reps ?? 0), 0);
   const goalAchieved = todayData?.completed ?? false;
   const todayLabel = todayData?.label ?? new Date().toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 
@@ -1023,9 +1068,14 @@ function Tracker() {
   }, [goalAchieved, todayData]);
 
   const handleAddSet = useCallback(() => {
-    const weight = parseFloat(weightInput);
+    // Bodyweight lifts: an empty weight box means no added weight.
+    const weight = bodyweightLift && weightInput.trim() === "" ? 0 : parseFloat(weightInput);
     const reps = parseInt(repsInput, 10);
-    if (!weight || weight <= 0 || isNaN(weight)) { toast.error("Enter a valid weight"); weightRef.current?.focus(); return; }
+    if (isNaN(weight) || weight < 0 || (!bodyweightLift && weight <= 0)) {
+      toast.error(bodyweightLift ? "Added weight can't be negative" : "Enter a valid weight");
+      weightRef.current?.focus();
+      return;
+    }
     if (!reps || reps <= 0 || isNaN(reps)) { toast.error("Enter valid reps"); return; }
     addSetMutation.mutate({ weight, reps, date: benchSessionDate, lift: currentLift }, {
       onSuccess: (data) => {
@@ -1038,7 +1088,8 @@ function Tracker() {
             setId: data.set.id,
             weight,
             reps,
-            sessionVolume: data.totalVolume,
+            sessionVolume: Math.round(data.totalVolume),
+            sessionReps: data.totalReps,
             sessionDate: benchSessionDate,
             lift: currentLift,
           });
@@ -1048,7 +1099,7 @@ function Tracker() {
     setWeightInput("");
     setRepsInput("");
     weightRef.current?.focus();
-  }, [weightInput, repsInput, addSetMutation, checkPRsMutation, benchSessionDate, entryMode, currentLift]);
+  }, [weightInput, repsInput, addSetMutation, checkPRsMutation, benchSessionDate, entryMode, currentLift, bodyweightLift]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => { if (e.key === "Enter") handleAddSet(); };
   const isMutating = addSetMutation.isPending || deleteSetMutation.isPending || editSetMutation.isPending || resetMutation.isPending;
@@ -1063,6 +1114,7 @@ function Tracker() {
           goal={REP_GOAL} completed={goalAchieved}
           sets={sets.filter(s => s.weight != null && s.reps != null && s.volume != null).map((s) => ({ weight: s.weight!, reps: s.reps!, volume: s.volume! }))}
           onClose={() => setShowShare(false)}
+          bodyweight={bodyweightLift}
         />
       )}
       {showGoalPicker && (
@@ -1076,21 +1128,21 @@ function Tracker() {
       {/* ── Header ── */}
       <header className="sticky top-0 z-50 border-b border-border bg-background/95 backdrop-blur-sm pt-safe">
         <div className="container">
-          <div className="flex items-center justify-between h-14">
-            <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between gap-2 h-14">
+            <div className="flex items-center gap-3 min-w-0">
               <div className="w-8 h-8 rounded-md bg-primary flex items-center justify-center flex-shrink-0">
                 {currentSport === "swim" ? <Waves className="w-4 h-4 text-primary-foreground" /> : currentSport === "body" ? <Scale className="w-4 h-4 text-primary-foreground" /> : <Dumbbell className="w-4 h-4 text-primary-foreground" />}
               </div>
-              <div>
-                <h1 className="font-display text-base font-semibold text-foreground leading-none tracking-wide uppercase">
+              <div className="min-w-0">
+                <h1 className="font-display text-base font-semibold text-foreground leading-none tracking-wide uppercase truncate">
                   {currentSport === "swim" ? "Swimming" : currentSport === "body" ? "Body" : liftName}
                 </h1>
-                <p className="text-xs text-muted-foreground leading-none mt-0.5">Iron Lab{user?.name ? ` · ${user.name}` : ""}</p>
+                <p className="text-xs text-muted-foreground leading-none mt-0.5 truncate">Iron Lab{user?.name ? ` · ${user.name}` : ""}</p>
               </div>
             </div>
-            <div className="flex items-center gap-4">
-              {/* Sport toggle */}
-              <div className="flex items-center rounded-lg border border-border bg-card p-0.5 gap-0.5">
+            <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
+              {/* Sport toggle: never shrinks, so the tabs stay reachable on a phone when a goal badge shows */}
+              <div className="flex items-center rounded-lg border border-border bg-card p-0.5 gap-0.5 flex-shrink-0">
                 <button
                   onClick={() => setCurrentSport("bench")}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-display font-semibold uppercase tracking-wide transition-all duration-150 ${
@@ -1134,14 +1186,14 @@ function Tracker() {
                   </div>
                   <div className="text-right hidden md:block">
                     <div className="font-display text-xl font-bold text-primary leading-none">
-                      <AnimatedNumber value={totalVolume} />
-                      <span className="text-xs font-normal text-muted-foreground ml-1">lbs</span>
+                      <AnimatedNumber value={bodyweightLift ? bestSetReps : totalVolume} />
+                      <span className="text-xs font-normal text-muted-foreground ml-1">{bodyweightLift ? "reps" : "lbs"}</span>
                     </div>
-                    <div className="text-xs text-muted-foreground mt-0.5">total volume</div>
+                    <div className="text-xs text-muted-foreground mt-0.5">{bodyweightLift ? "best set" : "total volume"}</div>
                   </div>
                   {goalAchieved && (
-                    <Badge className="bg-yellow-500/20 text-yellow-400 border-yellow-500/30 font-display text-xs">
-                      <Trophy className="w-3 h-3 mr-1" /> GOAL MET
+                    <Badge aria-label="Goal met" className="bg-yellow-500/20 text-yellow-400 border-yellow-500/30 font-display text-xs">
+                      <Trophy className="w-3 h-3 sm:mr-1" /><span className="hidden sm:inline">GOAL MET</span>
                     </Badge>
                   )}
                 </>
@@ -1156,8 +1208,8 @@ function Tracker() {
                     <div className="text-xs text-muted-foreground mt-0.5">{swimSets.length} blocks today</div>
                   </div>
                   {swimGoalAchieved && (
-                    <Badge className="bg-cyan-500/20 text-cyan-400 border-cyan-500/30 font-display text-xs">
-                      <Trophy className="w-3 h-3 mr-1" /> GOAL MET
+                    <Badge aria-label="Goal met" className="bg-cyan-500/20 text-cyan-400 border-cyan-500/30 font-display text-xs">
+                      <Trophy className="w-3 h-3 sm:mr-1" /><span className="hidden sm:inline">GOAL MET</span>
                     </Badge>
                   )}
                 </>
@@ -1563,7 +1615,9 @@ function Tracker() {
             <div className="grid grid-cols-3 gap-3">
               {[
                 { label: "Total Reps", value: totalReps, suffix: "reps", icon: <Target className="w-4 h-4" />, color: "text-foreground", diff: repsDiff },
-                { label: "Total Volume", value: totalVolume, suffix: "lbs", icon: <TrendingUp className="w-4 h-4" />, color: "text-primary", diff: volumeDiff },
+                bodyweightLift
+                  ? { label: "Best Set", value: bestSetReps, suffix: "reps", icon: <TrendingUp className="w-4 h-4" />, color: "text-primary", diff: null }
+                  : { label: "Total Volume", value: totalVolume, suffix: "lbs", icon: <TrendingUp className="w-4 h-4" />, color: "text-primary", diff: volumeDiff },
                 { label: "Sets Done", value: setCount, suffix: "sets", icon: <BarChart3 className="w-4 h-4" />, color: "text-foreground", diff: null },
               ].map((stat) => (
                 <div key={stat.label} className="rounded-lg border border-border bg-card p-4">
@@ -1632,11 +1686,11 @@ function Tracker() {
               <h3 className="font-display text-sm font-semibold text-foreground uppercase tracking-wide mb-3">Log a Set</h3>
               <div className="flex gap-3 items-end">
                 <div className="flex-1">
-                  <label className="text-xs text-muted-foreground font-medium block mb-1.5">Weight (lbs)</label>
-                  <Input ref={weightRef} type="number" placeholder="e.g. 135" value={weightInput}
+                  <label className="text-xs text-muted-foreground font-medium block mb-1.5">{bodyweightLift ? "Added weight (lbs)" : "Weight (lbs)"}</label>
+                  <Input ref={weightRef} type="number" placeholder={bodyweightLift ? "0" : "e.g. 135"} value={weightInput}
                     onChange={(e) => setWeightInput(e.target.value)} onKeyDown={handleKeyDown}
                     className="bg-input border-border text-foreground font-display text-lg h-11 placeholder:text-muted-foreground/50"
-                    min="1" step="5" />
+                    min={bodyweightLift ? "0" : "1"} step="5" />
                 </div>
                 <div className="flex-1">
                   <label className="text-xs text-muted-foreground font-medium block mb-1.5">Reps</label>
@@ -1650,7 +1704,10 @@ function Tracker() {
                   {isMutating ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Plus className="w-4 h-4 mr-1.5" />Add Set</>}
                 </Button>
               </div>
-              {weightInput && repsInput && (
+              {bodyweightLift && (
+                <div className="mt-2 text-xs text-muted-foreground">Leave added weight empty for plain bodyweight reps.</div>
+              )}
+              {!bodyweightLift && weightInput && repsInput && (
                 <div className="mt-2 text-xs text-muted-foreground">
                   Volume preview: <span className="font-display font-semibold text-primary">
                     {(parseFloat(weightInput) * parseInt(repsInput, 10) || 0).toLocaleString()} lbs
@@ -1680,6 +1737,7 @@ function Tracker() {
                     onEdit={(w, r) => editSetMutation.mutate({ setId: set.id, weight: w, reps: r, date: benchSessionDate, lift: currentLift })}
                     isNew={set.id === newSetId}
                     prLabels={prSetMap.get(set.id) ?? []}
+                    bodyweight={bodyweightLift}
                   />
                 ))}
               </div>
@@ -1687,7 +1745,7 @@ function Tracker() {
               <div className="rounded-lg border border-dashed border-border p-8 text-center">
                 <Dumbbell className="w-8 h-8 text-muted-foreground/40 mx-auto mb-3" />
                 <p className="text-sm text-muted-foreground">No sets logged yet.</p>
-                <p className="text-xs text-muted-foreground/60 mt-1">Enter weight and reps above to get started.</p>
+                <p className="text-xs text-muted-foreground/60 mt-1">{bodyweightLift ? "Enter your reps above to get started." : "Enter weight and reps above to get started."}</p>
               </div>
             )}
 
@@ -1787,11 +1845,13 @@ function Tracker() {
               <>
             {/* Weekly Volume Chart */}
             {(allSessions ?? []).length > 0 && (
-              <WeeklyChart sessions={allSessions ?? []} />
+              <WeeklyChart sessions={allSessions ?? []} bodyweight={bodyweightLift} />
             )}
 
-            {/* Templates */}
-            <TemplatesPanel lift={currentLift} onApplySet={(w, r) => { setWeightInput(String(w)); setRepsInput(String(r)); weightRef.current?.focus(); }} />
+            {/* Templates (weighted lifts only: they are saved as weight and reps) */}
+            {!bodyweightLift && (
+              <TemplatesPanel lift={currentLift} onApplySet={(w, r) => { setWeightInput(String(w)); setRepsInput(String(r)); weightRef.current?.focus(); }} />
+            )}
 
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-muted-foreground" />
@@ -1966,7 +2026,7 @@ function Tracker() {
                   vs. Last Session ({compareSession.label})
                 </div>
                 <div className="grid grid-cols-2 gap-3">
-                  <div>
+                  <div className={bodyweightLift ? "hidden" : undefined}>
                     <div className="text-xs text-muted-foreground">Volume</div>
                     <div className={`font-display text-xl font-bold ${volumeDiff !== null && volumeDiff >= 0 ? "text-green-400" : "text-red-400"}`}>
                       {volumeDiff !== null ? `${volumeDiff >= 0 ? "+" : ""}${volumeDiff.toLocaleString()}` : "—"}
@@ -1991,6 +2051,7 @@ function Tracker() {
               isActive={true}
               compareReps={compareSession?.totalReps ?? null}
               compareVolume={compareSession?.totalVolume ?? null}
+              bodyweight={bodyweightLift}
             />
 
             <Separator className="bg-border/50" />
@@ -2008,6 +2069,7 @@ function Tracker() {
                     isActive={false}
                     compareReps={i < pastSessions.length - 1 ? pastSessions[i + 1].totalReps : null}
                     compareVolume={i < pastSessions.length - 1 ? pastSessions[i + 1].totalVolume : null}
+                    bodyweight={bodyweightLift}
                   />
                 ))}
               </div>

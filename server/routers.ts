@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TRPCError } from "@trpc/server";
 import { clearSessionCookie } from "./auth";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
@@ -38,10 +39,18 @@ import {
   updateProteinGoal,
   getLiftDays,
 } from "./db";
-import { LIFTS, defaultRepGoal, liftLabel } from "../shared/lifts";
+import { LIFTS, defaultRepGoal, isBodyweightLift, liftLabel, type Lift } from "../shared/lifts";
 
 /** Which lift a call is about. Left out, it means bench press, so older app builds keep working. */
 const liftInput = z.enum(LIFTS).default("bench_press");
+
+/** Barbell and machine sets need a weight above 0. Bodyweight sets may be 0 (no added weight). */
+const setWeight = z.number().min(0).max(2000);
+function assertWeightFits(lift: Lift, weight: number): void {
+  if (weight <= 0 && !isBodyweightLift(lift)) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "Enter a weight above 0." });
+  }
+}
 
 /** A real calendar day as YYYY-MM-DD (rejects 2026-02-31 and the like). */
 const dateString = z
@@ -124,12 +133,13 @@ export const appRouter = router({
     /** Add a set to today's session */
     addSet: protectedProcedure
       .input(z.object({
-        weight: z.number().positive(),
+        weight: setWeight,
         reps: z.number().int().positive(),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
         lift: liftInput,
       }))
       .mutation(async ({ ctx, input }) => {
+        assertWeightFits(input.lift, input.weight);
         const lift = input.lift;
         const REP_GOAL = defaultRepGoal(lift);
         const today = input.date ?? new Date().toISOString().slice(0, 10);
@@ -181,8 +191,9 @@ export const appRouter = router({
 
     /** Edit a set's weight and reps, recalculate session totals */
     editSet: protectedProcedure
-      .input(z.object({ setId: z.number().int().positive(), weight: z.number().positive(), reps: z.number().int().positive(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), lift: liftInput }))
+      .input(z.object({ setId: z.number().int().positive(), weight: setWeight, reps: z.number().int().positive(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), lift: liftInput }))
       .mutation(async ({ ctx, input }) => {
+        assertWeightFits(input.lift, input.weight);
         const today = input.date ?? new Date().toISOString().slice(0, 10);
         const session = await getSessionsByDateAndSport(ctx.user.id, today, input.lift);
         if (!session) throw new Error("No session found for today");
@@ -266,16 +277,39 @@ export const appRouter = router({
     checkPRs: protectedProcedure
       .input(z.object({
         setId: z.number().int().positive(),
-        weight: z.number().positive(),
+        weight: setWeight,
         reps: z.number().int().positive(),
         sessionVolume: z.number().int().nonnegative(),
+        /** Total reps in the session so far; the session record for bodyweight lifts. */
+        sessionReps: z.number().int().nonnegative().optional(),
         sessionDate: z.string(),
         lift: liftInput,
       }))
       .mutation(async ({ ctx, input }) => {
         const lift = input.lift;
+        assertWeightFits(lift, input.weight);
         const name = lift === "bench_press" ? "" : `${liftLabel(lift)}: `;
         const newPRs: string[] = [];
+
+        if (isBodyweightLift(lift)) {
+          // Counted in reps: weight is added weight, and 0 means plain bodyweight.
+          if (input.weight > 0) {
+            const isMaxWeight = await checkAndUpdatePR(ctx.user.id, "maxWeight", input.weight, input.sessionDate, input.setId, undefined, lift);
+            if (isMaxWeight) newPRs.push(`${name}New max added weight: ${input.weight} lbs!`);
+          }
+          if (input.sessionReps != null && input.sessionReps > 0) {
+            const isBestSession = await checkAndUpdatePR(ctx.user.id, "bestSession", input.sessionReps, input.sessionDate, input.setId, undefined, lift);
+            if (isBestSession) newPRs.push(`${name}New best session: ${input.sessionReps} reps!`);
+          }
+          const isBestReps = await checkAndUpdatePR(ctx.user.id, "bestRepsAtWeight", input.reps, input.sessionDate, input.setId, input.weight, lift);
+          if (isBestReps) {
+            newPRs.push(input.weight > 0
+              ? `${name}New best set with +${input.weight} lbs: ${input.reps} reps!`
+              : `${name}New best set: ${input.reps} reps!`);
+          }
+          return { newPRs };
+        }
+
         // Max weight PR
         const isMaxWeight = await checkAndUpdatePR(ctx.user.id, "maxWeight", input.weight, input.sessionDate, input.setId, undefined, lift);
         if (isMaxWeight) newPRs.push(`${name}New max weight: ${input.weight} lbs!`);

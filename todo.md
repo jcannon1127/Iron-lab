@@ -193,3 +193,7 @@
 - [x] Protein tracking on the Body tab: daily goal, quick-add buttons, running total, undo, edit total
 - [x] protein on daily_logs and proteinGoal on user_profiles; migration 0004_protein
 - [ ] Apply migration 0004_protein to the production database before deploying
+- [x] Pull-Ups and Push-Ups on the Lifts tab as bodyweight lifts (reps, optional added weight, best set, best session in reps)
+- [x] sport enum gains pull_up and push_up; migration 0005_bodyweight_lifts
+- [x] Phone header: tab switcher no longer collapses when the goal badge shows
+- [ ] Apply migration 0005_bodyweight_lifts to the production database before deploying

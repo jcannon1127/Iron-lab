@@ -201,3 +201,6 @@
 - [x] sport enum gains pull_up and push_up; migration 0005_bodyweight_lifts
 - [x] Phone header: tab switcher no longer collapses when the goal badge shows
 - [ ] Apply migration 0005_bodyweight_lifts to the production database before deploying
+- [x] 75 Hard card on the Body tab: five-rule daily checklist, water counter, day count worked out from logged days (a miss resets it; filling in a forgotten day restores it), 30 or 75 days
+- [x] challenge_days table and challengeStart/challengeLength on user_profiles; migration 0006_challenge
+- [ ] Apply migration 0006_challenge to the production database before deploying

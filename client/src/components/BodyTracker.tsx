@@ -46,6 +46,7 @@ import {
   type BodyLog,
 } from "@shared/body";
 import { LIFTS, LIFT_INFO, type Lift } from "@shared/lifts";
+import ChallengeCard from "@/components/ChallengeCard";
 
 type FormState = {
   weight: string;
@@ -752,6 +753,17 @@ export default function BodyTracker({ todayStr }: { todayStr: string }) {
                 onClose={() => setShowGoalEditor(false)}
               />
             )}
+
+            {/* 75 Hard checklist for the selected day */}
+            <ChallengeCard
+              date={date}
+              todayStr={todayStr}
+              onPickDate={pickDate}
+              trainedOnDate={[
+                ...(liftsByDate.get(date) ?? []).map((lift) => LIFT_INFO[lift].short),
+                ...(swimDates.has(date) ? ["Swim"] : []),
+              ]}
+            />
 
             {/* Stats row */}
             <div className="grid grid-cols-3 gap-3">

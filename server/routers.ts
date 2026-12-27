@@ -38,8 +38,13 @@ import {
   addDailyProtein,
   setDailyProtein,
   updateProteinGoal,
+  getChallengeDays,
+  setChallengeTask,
+  addChallengeWater,
+  updateChallenge,
   getLiftDays,
 } from "./db";
+import { CHALLENGE_TASKS, DEFAULT_CHALLENGE_LENGTH, type ChallengeDay } from "../shared/challenge";
 import { LIFTS, defaultRepGoal, isBodyweightLift, liftLabel, type Lift } from "../shared/lifts";
 
 /** Which lift a call is about. Left out, it means bench press, so older app builds keep working. */
@@ -574,6 +579,72 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => {
         const profile = await updateProteinGoal(ctx.user.id, input.proteinGoal);
         return { proteinGoal: profile.proteinGoal };
+      }),
+
+    /** 75 Hard: the challenge settings and every checklist day since it started */
+    getChallenge: protectedProcedure.query(async ({ ctx }): Promise<{ start: string | null; length: number | null; days: ChallengeDay[] }> => {
+      const profile = await getUserProfile(ctx.user.id);
+      const start = profile?.challengeStart ?? null;
+      if (!start) return { start: null, length: null, days: [] };
+      const rows = await getChallengeDays(ctx.user.id, start);
+      return {
+        start,
+        length: profile?.challengeLength ?? DEFAULT_CHALLENGE_LENGTH,
+        days: rows.map((r) => ({
+          date: r.date,
+          diet: r.diet,
+          workoutOne: r.workoutOne,
+          workoutTwo: r.workoutTwo,
+          waterOz: r.waterOz,
+          reading: r.reading,
+          photo: r.photo,
+        })),
+      };
+    }),
+
+    /** Start the challenge (or restart it from a new date). Earlier checklist days are kept. */
+    startChallenge: protectedProcedure
+      .input(z.object({ startDate: dateString, length: z.number().int().min(1).max(365) }))
+      .mutation(async ({ ctx, input }) => {
+        const profile = await updateChallenge(ctx.user.id, input.startDate, input.length);
+        return { start: profile.challengeStart, length: profile.challengeLength };
+      }),
+
+    /** Change how many days the running challenge lasts, for example 30 up to 75 */
+    setChallengeLength: protectedProcedure
+      .input(z.object({ length: z.number().int().min(1).max(365) }))
+      .mutation(async ({ ctx, input }) => {
+        const current = await getUserProfile(ctx.user.id);
+        if (!current?.challengeStart) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Start the challenge first." });
+        }
+        const profile = await updateChallenge(ctx.user.id, current.challengeStart, input.length);
+        return { start: profile.challengeStart, length: profile.challengeLength };
+      }),
+
+    /** Stop tracking the challenge. Checklist days already logged are kept. */
+    endChallenge: protectedProcedure.mutation(async ({ ctx }) => {
+      await updateChallenge(ctx.user.id, null, null);
+      return { success: true } as const;
+    }),
+
+    /** Tick or untick one task for one day */
+    setChallengeTask: protectedProcedure
+      .input(z.object({ date: dateString, task: z.enum(CHALLENGE_TASKS), done: z.boolean() }))
+      .mutation(async ({ ctx, input }) => {
+        const row = await setChallengeTask(ctx.user.id, input.date, input.task, input.done);
+        return { date: row.date, [input.task]: row[input.task] };
+      }),
+
+    /** Add ounces of water to a day (negative takes some back off) */
+    addChallengeWater: protectedProcedure
+      .input(z.object({
+        date: dateString,
+        oz: z.number().int().min(-512).max(512).refine((n) => n !== 0, "Enter an amount"),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const row = await addChallengeWater(ctx.user.id, input.date, input.oz);
+        return { date: row.date, waterOz: row.waterOz };
       }),
 
     /** Set starting and goal body weight (lbs) */

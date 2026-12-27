@@ -22,6 +22,7 @@ multi-user product: accounts, a leaderboard, Apple Health, and an iOS app.
 
 **Body**
 - Daily log: morning weight, steps, sleep, salty or restaurant meals, diet sodas, other strength work, notes
+- 75 Hard: the five daily rules as a checklist with a water counter and a day count that resets on a missed day
 - Protein: a daily goal, quick-add buttons and a running total for the day
 - Optional AI protein estimate: describe a meal in plain words or add a photo of the plate or label, review the itemized estimate, then add it (needs `ANTHROPIC_API_KEY`; hidden without it)
 - Progress toward a goal weight, weight chart, 7-day summary

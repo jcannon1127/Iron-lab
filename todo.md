@@ -192,6 +192,11 @@
 - [ ] drizzle/migrations is missing the 0001 SQL file listed in the journal, so a fresh database cannot be built from migrations alone (use drizzle-kit push)
 - [x] Protein tracking on the Body tab: daily goal, quick-add buttons, running total, undo, edit total
 - [x] protein on daily_logs and proteinGoal on user_profiles; migration 0004_protein
+- [x] Apply migration 0004_protein to the production database before deploying
+- [x] AI protein estimate from a meal description (server/proteinEstimate.ts, body.estimateProtein); confirm before saving, 30 a day per person
+- [x] Set ANTHROPIC_API_KEY on the server to switch the estimate box on
+- [x] Estimate from a photo of the plate or label (shrunk in the browser, not stored)
+- [ ] Rebuild the iOS app to pick up the camera permission text
 - [ ] Apply migration 0004_protein to the production database before deploying
 - [x] Pull-Ups and Push-Ups on the Lifts tab as bodyweight lifts (reps, optional added weight, best set, best session in reps)
 - [x] sport enum gains pull_up and push_up; migration 0005_bodyweight_lifts

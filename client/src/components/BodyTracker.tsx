@@ -4,11 +4,12 @@
  * with progress toward a goal weight and a check on how salty days move the scale.
  */
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
+import { shrinkPhoto, type ShrunkPhoto } from "@/lib/shrinkPhoto";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
 import {
@@ -29,6 +30,8 @@ import {
   Trash2,
   TrendingDown,
   Undo2,
+  Sparkles,
+  Camera,
   Utensils,
   Waves,
   X,
@@ -259,7 +262,7 @@ const PROTEIN_QUICK_ADDS = [10, 20, 25, 30, 40];
  * Running protein total for one day. Every tap saves straight away and only
  * changes that day's protein, so it never disturbs unsaved typing in the log form.
  */
-function ProteinCard({ date, todayStr, eaten, goal }: { date: string; todayStr: string; eaten: number | null; goal: number | null }) {
+function ProteinCard({ date, todayStr, eaten, goal, estimateAvailable }: { date: string; todayStr: string; eaten: number | null; goal: number | null; estimateAvailable: boolean }) {
   const utils = trpc.useUtils();
   const [custom, setCustom] = useState("");
   const [lastAdd, setLastAdd] = useState<{ date: string; grams: number } | null>(null);
@@ -291,6 +294,52 @@ function ProteinCard({ date, todayStr, eaten, goal }: { date: string; todayStr: 
     onError: (e) => toast.error(e.message),
   });
   const busy = addMutation.isPending || totalMutation.isPending;
+
+  // Describe-a-meal estimate. Nothing is saved until the user taps Add.
+  const [meal, setMeal] = useState("");
+  const [photo, setPhoto] = useState<ShrunkPhoto | null>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const pickPhoto = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      setPhoto(await shrinkPhoto(file));
+      setEstimate(null);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "That photo could not be opened.");
+    }
+  };
+  const [estimate, setEstimate] = useState<{ items: { name: string; grams: number }[]; fractionEaten: number; note: string } | null>(null);
+  const [estimateGrams, setEstimateGrams] = useState("");
+  const estimateMutation = trpc.body.estimateProtein.useMutation({
+    onSuccess: (r) => {
+      setEstimate(r);
+      setEstimateGrams(String(r.total));
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const askEstimate = () => {
+    const text = meal.trim();
+    if (!photo && text.length < 3) {
+      toast.error("Describe what you ate, or add a photo.");
+      return;
+    }
+    setEstimate(null);
+    estimateMutation.mutate({ text, photo: photo ? { mediaType: photo.mediaType, data: photo.data } : undefined });
+  };
+  const addEstimate = () => {
+    const n = parseOptional(estimateGrams);
+    if (n == null || !Number.isInteger(n) || n < 1 || n > 500) {
+      toast.error("Enter whole grams between 1 and 500.");
+      return;
+    }
+    addMutation.mutate({ date, grams: n }, {
+      onSuccess: () => {
+        setEstimate(null);
+        setMeal("");
+        setPhoto(null);
+      },
+    });
+  };
 
   const progress = proteinProgress(eaten, goal);
   const undoable = lastAdd && lastAdd.date === date ? lastAdd.grams : null;
@@ -411,6 +460,75 @@ function ProteinCard({ date, todayStr, eaten, goal }: { date: string; todayStr: 
           {addMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : "Add"}
         </Button>
       </form>
+
+      {estimateAvailable && (
+        <div className="space-y-2 border-t border-border pt-3">
+          <form className="space-y-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              askEstimate();
+            }}>
+            <label htmlFor="protein-meal" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Sparkles className="w-3 h-3 text-primary" /> Or describe what you ate, or snap it
+            </label>
+            <textarea id="protein-meal" rows={3} maxLength={600} value={meal}
+              onChange={(e) => setMeal(e.target.value)}
+              placeholder={photo ? "Anything the photo doesn't show? e.g. ate half" : "e.g. 3 eggs scrambled with a cup of egg whites, ate half"}
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-none" />
+            {photo && (
+              <div className="flex items-center gap-3 rounded-md border border-border p-2">
+                <img src={photo.previewUrl} alt="Your meal photo" className="h-14 w-14 rounded object-cover" />
+                <span className="flex-1 text-xs text-muted-foreground">Photo added. It is used for this estimate only and not saved.</span>
+                <button type="button" onClick={() => setPhoto(null)} aria-label="Remove photo"
+                  className="h-10 px-1 text-muted-foreground hover:text-foreground"><X className="w-4 h-4" /></button>
+              </div>
+            )}
+            <input ref={photoInput} type="file" accept="image/*" className="hidden" data-testid="protein-photo-input"
+              onChange={(e) => {
+                void pickPhoto(e.target.files?.[0]);
+                e.target.value = "";
+              }} />
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={() => photoInput.current?.click()}
+                aria-label={photo ? "Change photo" : "Add a photo of your meal or its label"}
+                className="h-10 px-3"><Camera className="w-4 h-4" /></Button>
+              <Button type="submit" variant="outline" disabled={estimateMutation.isPending}
+                className="h-10 flex-1 font-display font-semibold uppercase tracking-wide">
+                {estimateMutation.isPending ? <><Loader2 className="w-4 h-4 animate-spin mr-2" /> Estimating</> : "Estimate protein"}
+              </Button>
+            </div>
+          </form>
+
+          {estimate && (
+            <div className="rounded-md border border-primary/40 p-3 space-y-2" data-testid="protein-estimate">
+              <ul className="space-y-1 text-sm">
+                {estimate.items.map((item, i) => (
+                  <li key={i} className="flex justify-between gap-3">
+                    <span className="text-foreground">{item.name}</span>
+                    <span className="text-muted-foreground tabular-nums whitespace-nowrap">{item.grams} g</span>
+                  </li>
+                ))}
+              </ul>
+              {estimate.fractionEaten < 1 && (
+                <p className="text-xs text-muted-foreground">You ate about {Math.round(estimate.fractionEaten * 100)}% of that.</p>
+              )}
+              {estimate.note && <p className="text-xs text-muted-foreground">{estimate.note}</p>}
+              <div className="flex items-end gap-2 pt-1">
+                <div className="flex-1">
+                  <label htmlFor="protein-estimate-grams" className="text-xs text-muted-foreground mb-1.5 block">Grams to add (change it if it looks off)</label>
+                  <Input id="protein-estimate-grams" type="number" inputMode="numeric" step="1"
+                    value={estimateGrams} onChange={(e) => setEstimateGrams(e.target.value)} className="font-display text-lg h-10" />
+                </div>
+                <Button type="button" disabled={busy} onClick={addEstimate}
+                  className="h-10 font-display font-semibold uppercase tracking-wide">Add</Button>
+                <button type="button" onClick={() => setEstimate(null)} aria-label="Discard estimate"
+                  className="h-10 px-1 text-muted-foreground hover:text-foreground"><X className="w-4 h-4" /></button>
+              </div>
+              <p className="text-[11px] text-muted-foreground">An AI estimate, not a label. Nothing is saved until you tap Add.</p>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
         {undoable != null && (
@@ -683,7 +801,7 @@ export default function BodyTracker({ todayStr }: { todayStr: string }) {
 
             {/* Keyed by date: picking another day resets any half-typed amount or open editor,
                 so a value typed for one day can never be saved onto another. */}
-            <ProteinCard key={date} date={date} todayStr={todayStr} eaten={saved?.protein ?? null} goal={data?.proteinGoal ?? null} />
+            <ProteinCard key={date} date={date} todayStr={todayStr} eaten={saved?.protein ?? null} goal={data?.proteinGoal ?? null} estimateAvailable={data?.estimateAvailable ?? false} />
 
             {/* Daily log form */}
             <form

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { clearSessionCookie } from "./auth";
+import { TRPCError } from "@trpc/server";
+import { EstimateError, MEAL_PHOTO_MAX_CHARS, MEAL_PHOTO_TYPES, MEAL_TEXT_MAX, estimateProtein, isEstimateConfigured } from "./proteinEstimate";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import {
@@ -488,6 +490,7 @@ export const appRouter = router({
         startWeight: profile?.startWeight ?? null,
         goalWeight: profile?.goalWeight ?? null,
         proteinGoal: profile?.proteinGoal ?? null,
+        estimateAvailable: isEstimateConfigured(),
       };
     }),
 
@@ -526,6 +529,33 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => {
         const log = await addDailyProtein(ctx.user.id, input.date, input.grams);
         return { date: log.date, protein: log.protein };
+      }),
+
+    /**
+     * Estimate the protein in a meal from a description, a photo, or both. Saves nothing:
+     * the client shows the result and the user adds it with addProtein.
+     */
+    estimateProtein: protectedProcedure
+      .input(z.object({
+        text: z.string().trim().max(MEAL_TEXT_MAX).default(""),
+        photo: z.object({
+          mediaType: z.enum(MEAL_PHOTO_TYPES),
+          data: z.string().min(100).max(MEAL_PHOTO_MAX_CHARS, "That photo is too large").regex(/^[A-Za-z0-9+/]+={0,2}$/, "That photo could not be read"),
+        }).optional(),
+      }).refine((v) => v.photo != null || v.text.length >= 3, "Describe what you ate, or add a photo"))
+      .mutation(async ({ ctx, input }) => {
+        try {
+          return await estimateProtein(ctx.user.id, input.text, input.photo);
+        } catch (err) {
+          if (err instanceof EstimateError) {
+            const code = err.code === "limit" ? "TOO_MANY_REQUESTS"
+              : err.code === "not_food" ? "BAD_REQUEST"
+              : err.code === "not_configured" ? "PRECONDITION_FAILED"
+              : "INTERNAL_SERVER_ERROR";
+            throw new TRPCError({ code, message: err.message });
+          }
+          throw err;
+        }
       }),
 
     /** Set a day's protein total outright; null clears it */

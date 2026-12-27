@@ -197,7 +197,6 @@
 - [x] Set ANTHROPIC_API_KEY on the server to switch the estimate box on
 - [x] Estimate from a photo of the plate or label (shrunk in the browser, not stored)
 - [ ] Rebuild the iOS app to pick up the camera permission text
-- [ ] Apply migration 0004_protein to the production database before deploying
 - [x] Pull-Ups and Push-Ups on the Lifts tab as bodyweight lifts (reps, optional added weight, best set, best session in reps)
 - [x] sport enum gains pull_up and push_up; migration 0005_bodyweight_lifts
 - [x] Phone header: tab switcher no longer collapses when the goal badge shows

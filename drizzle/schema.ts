@@ -16,7 +16,7 @@ import {
 
 export const roleEnum = pgEnum("role", ["user", "admin"]);
 // "swimming" plus one value per lift on the Lifts tab (see shared/lifts.ts)
-export const sportEnum = pgEnum("sport", ["bench_press", "swimming", "strict_press", "squat", "hack_squat", "leg_press"]);
+export const sportEnum = pgEnum("sport", ["bench_press", "swimming", "strict_press", "squat", "hack_squat", "leg_press", "pull_up", "push_up"]);
 export const strokeEnum = pgEnum("stroke", ["freestyle", "breaststroke", "backstroke", "butterfly", "mixed"]);
 export const poolLengthEnum = pgEnum("pool_length", ["25yd", "25m", "50m"]);
 

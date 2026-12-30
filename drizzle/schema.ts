@@ -132,6 +132,9 @@ export const userProfiles = pgTable("user_profiles", {
   goalWeight: real("goalWeight"),
   // Daily protein target in grams
   proteinGoal: integer("proteinGoal"),
+  // 75 Hard: null start means no challenge is running
+  challengeStart: varchar("challengeStart", { length: 10 }),
+  challengeLength: integer("challengeLength"),
 });
 
 export type UserProfile = typeof userProfiles.$inferSelect;
@@ -197,3 +200,27 @@ export const dailyLogs = pgTable(
 
 export type DailyLog = typeof dailyLogs.$inferSelect;
 export type InsertDailyLog = typeof dailyLogs.$inferInsert;
+
+// ─── Challenge Days (75 Hard daily checklist) ─────────────────────────────────
+
+export const challengeDays = pgTable(
+  "challenge_days",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("userId")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    date: varchar("date", { length: 10 }).notNull(),
+    diet: boolean("diet").notNull().default(false),
+    workoutOne: boolean("workoutOne").notNull().default(false),
+    workoutTwo: boolean("workoutTwo").notNull().default(false),
+    waterOz: integer("waterOz").notNull().default(0),
+    reading: boolean("reading").notNull().default(false),
+    photo: boolean("photo").notNull().default(false),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().notNull(),
+  },
+  (t) => [unique("challenge_days_userId_date_unique").on(t.userId, t.date)]
+);
+
+export type ChallengeDayRow = typeof challengeDays.$inferSelect;

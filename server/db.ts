@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
@@ -11,6 +11,8 @@ import {
   personalRecords,
   passwordResetTokens,
   dailyLogs,
+  challengeDays,
+  type ChallengeDayRow,
   type DailyLog,
   type InsertUser,
   type InsertWorkoutSession,
@@ -487,6 +489,7 @@ export async function deleteUser(userId: number): Promise<void> {
   // All related rows cascade-delete via FK constraints (sessions, sets, templates, profile, PRs, tokens)
   // Daily logs are removed explicitly as well, so account deletion never leaves body data behind.
   await db.delete(dailyLogs).where(eq(dailyLogs.userId, userId));
+  await db.delete(challengeDays).where(eq(challengeDays.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 }
 
@@ -689,6 +692,78 @@ export async function updateBodyGoals(
     .onConflictDoUpdate({
       target: userProfiles.userId,
       set: { startWeight, goalWeight, updatedAt: new Date() },
+    })
+    .returning();
+  return result[0]!;
+}
+
+// ─── 75 Hard helpers ──────────────────────────────────────────────────────────
+
+/** Checklist days from `fromDate` on, oldest first. */
+export async function getChallengeDays(userId: number, fromDate: string): Promise<ChallengeDayRow[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db
+    .select()
+    .from(challengeDays)
+    .where(and(eq(challengeDays.userId, userId), gte(challengeDays.date, fromDate)))
+    .orderBy(challengeDays.date);
+}
+
+/** Tick or untick one task for one day, leaving the rest of that day alone. */
+export async function setChallengeTask(
+  userId: number,
+  date: string,
+  task: "diet" | "workoutOne" | "workoutTwo" | "reading" | "photo",
+  done: boolean
+): Promise<ChallengeDayRow> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const result = await db
+    .insert(challengeDays)
+    .values({ userId, date, [task]: done })
+    .onConflictDoUpdate({
+      target: [challengeDays.userId, challengeDays.date],
+      set: { [task]: done, updatedAt: new Date() },
+    })
+    .returning();
+  if (!result[0]) throw new Error("Failed to save the task");
+  return result[0];
+}
+
+/** Add ounces of water (negative takes some back) in one statement; never below 0. */
+export async function addChallengeWater(userId: number, date: string, oz: number): Promise<ChallengeDayRow> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const result = await db
+    .insert(challengeDays)
+    .values({ userId, date, waterOz: Math.max(0, oz) })
+    .onConflictDoUpdate({
+      target: [challengeDays.userId, challengeDays.date],
+      set: {
+        waterOz: sql`GREATEST(0, ${challengeDays.waterOz} + ${oz})`,
+        updatedAt: new Date(),
+      },
+    })
+    .returning();
+  if (!result[0]) throw new Error("Failed to save water");
+  return result[0];
+}
+
+/** Start, change or (with nulls) end the challenge. Logged days are kept either way. */
+export async function updateChallenge(
+  userId: number,
+  challengeStart: string | null,
+  challengeLength: number | null
+): Promise<UserProfile> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const result = await db
+    .insert(userProfiles)
+    .values({ userId, challengeStart, challengeLength, updatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: userProfiles.userId,
+      set: { challengeStart, challengeLength, updatedAt: new Date() },
     })
     .returning();
   return result[0]!;
